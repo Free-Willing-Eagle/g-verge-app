@@ -29,6 +29,13 @@ const demoSources = [
     file: 'blocked.yaml',
     updated: 0,
   },
+  {
+    uid: 'cleared',
+    type: 'local',
+    name: 'VPN 3',
+    file: 'cleared.yaml',
+    updated: 0,
+  },
 ]
 const demoNodes = {
   main: [
@@ -78,6 +85,8 @@ mockIPC((command, args) => {
       }
     case 'tailscale_takes_dns':
       return false
+    case 'plugin:updater|check':
+      return { rid: 1, currentVersion: '1.0.5', version: '1.0.6', rawJson: {} }
     case 'list_installed_apps':
       return [
         'Windows App',
@@ -93,6 +102,7 @@ mockIPC((command, args) => {
         'GitHub Desktop',
         'Яндекс Музыка',
         'RustDesk',
+        'Tailscale',
         'Yandex',
       ].map((name) => ({ name, path: `/Applications/${name}.app` }))
     case 'read_profile_file': {
@@ -102,7 +112,7 @@ mockIPC((command, args) => {
             version: 1,
             defaultTarget: 'DIRECT',
             preserveTailscale: true,
-            sourceIds: ['main', 'spare', 'blocked'],
+            sourceIds: ['main', 'spare', 'blocked', 'cleared'],
             chains: { blocked: 'connection-main' },
             routes: [
               {
@@ -113,6 +123,14 @@ mockIPC((command, args) => {
                 target:
                   'connection-main/node/' +
                   encodeURIComponent('Великобритания · Лондон'),
+                enabled: true,
+              },
+              {
+                id: 'demo-telegram',
+                name: 'Telegram',
+                match: 'app',
+                value: '/Applications/Telegram.app',
+                target: 'connection-cleared',
                 enabled: true,
               },
               {
@@ -161,6 +179,8 @@ mockIPC((command, args) => {
           },
         })
       const key = (args as { index?: string })?.index as keyof typeof demoNodes
+      if (key === ('cleared' as string))
+        return JSON.stringify({ 'x-g-verge-no-link': true, proxies: [] })
       return JSON.stringify({
         proxies: (demoNodes[key] ?? []).map((name, index) => ({
           name,

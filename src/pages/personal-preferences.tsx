@@ -4,6 +4,7 @@ import {
   Button,
   Divider,
   FormControlLabel,
+  LinearProgress,
   Stack,
   Switch,
   Typography,
@@ -11,9 +12,96 @@ import {
 import { useState } from 'react'
 
 import { BasePage } from '@/components/base'
+import { useAppUpdate } from '@/hooks/use-app-update'
 import { useRoutingWorkspace } from '@/hooks/use-routing-workspace'
 import { useVerge } from '@/hooks/use-verge'
+import { installUpdate, restartApp } from '@/services/cmds'
 import { deviceOs, isWindows } from '@/services/routing/platform'
+import { version } from '@root/package.json'
+
+function AppUpdate() {
+  const { data: update, error, isFetching, refetch } = useAppUpdate()
+  const [progress, setProgress] = useState<number | null>(null)
+  const [failure, setFailure] = useState('')
+  const install = async () => {
+    if (!update) return
+    setFailure('')
+    setProgress(0)
+    let total = 0
+    let received = 0
+    try {
+      const outcome = await installUpdate(update.version, (event) => {
+        if (event.event === 'Started') total = event.data.contentLength ?? 0
+        if (event.event === 'Progress') {
+          received += event.data.chunkLength
+          if (total) setProgress(Math.min(100, (received / total) * 100))
+        }
+      })
+      if (outcome === 'installed') await restartApp()
+      // A newer version appeared while this one was downloading; it is offered instead.
+      else if (outcome === 'update_changed') await refetch()
+    } catch {
+      setFailure(
+        isWindows
+          ? 'Не удалось установить обновление. Проверь интернет и повтори.'
+          : 'Не удалось установить обновление. Проверь, что G Verge лежит в папке «Программы», и повтори.',
+      )
+    } finally {
+      setProgress(null)
+    }
+  }
+  return (
+    <Box>
+      <Typography variant="h6" component="h2">
+        Обновление G Verge
+      </Typography>
+      <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
+        Установлена версия {version}.{' '}
+        {isFetching
+          ? 'Проверяю, есть ли новая…'
+          : error
+            ? 'Не удалось проверить обновления. Проверь интернет и повтори.'
+            : update
+              ? `Вышла версия ${update.version}.`
+              : 'Это последняя версия.'}
+      </Typography>
+      {failure && (
+        <Alert severity="error" sx={{ mt: 2 }}>
+          {failure}
+        </Alert>
+      )}
+      {progress !== null ? (
+        <Stack spacing={1} sx={{ mt: 2, maxWidth: 440 }}>
+          <LinearProgress
+            variant={progress ? 'determinate' : 'indeterminate'}
+            value={progress}
+          />
+          <Typography variant="body2" color="text.secondary">
+            Скачиваю обновление. Потом G Verge сама перезапустится.
+            {isWindows ? ' Если Windows спросит разрешение, ответь «Да».' : ''}
+          </Typography>
+        </Stack>
+      ) : update ? (
+        <Stack spacing={1} sx={{ mt: 2, alignItems: 'flex-start' }}>
+          <Button variant="contained" onClick={() => void install()}>
+            Обновить до {update.version}
+          </Button>
+          <Typography variant="body2" color="text.secondary">
+            VPN, выбор программ и сайтов сохранятся.
+          </Typography>
+        </Stack>
+      ) : (
+        <Button
+          sx={{ mt: 1 }}
+          disabled={isFetching}
+          onClick={() => void refetch()}
+        >
+          Проверить еще раз
+        </Button>
+      )}
+    </Box>
+  )
+}
 
 export default function PersonalPreferencesPage() {
   const { verge, patchVerge } = useVerge()
@@ -36,6 +124,8 @@ export default function PersonalPreferencesPage() {
             ? 'При первом включении Windows может спросить разрешение, ответь «Да».'
             : 'При первом включении macOS попросит пароль администратора. Вводи его только в системном окне macOS.'}
         </Typography>
+        <Divider />
+        <AppUpdate />
         <Divider />
         <Box>
           <Typography variant="h6" component="h2">

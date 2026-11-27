@@ -12,7 +12,7 @@ import { useQuery } from '@/services/query-client'
 import { workspaceDescription } from '@/services/routing/model'
 import { findTailscaleInterface } from '@/services/routing/workspace'
 
-export type RoutingState = 'off' | 'on' | 'checking' | 'problem'
+type RoutingState = 'off' | 'on' | 'checking' | 'problem'
 
 export function useRoutingStatus() {
   const { verge } = useVerge()

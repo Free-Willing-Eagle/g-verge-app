@@ -1,7 +1,8 @@
 name: Build
 
-# A pushed tag v* builds the Mac and Windows apps and publishes them under fixed names,
-# so the download links in README.md always point at the newest version.
+# A pushed tag v* builds the Mac and Windows apps under fixed names, so the download links in
+# README.md always point at the newest version. The release stays a draft until the maintainer
+# signs the update files offline, attaches latest.json for the in-app updater and publishes it.
 on:
   push:
     tags: ['v*']
@@ -16,7 +17,6 @@ concurrency:
 env:
   CARGO_INCREMENTAL: 0
   HUSKY: 0
-  VITE_G_VERGE_EDITION: shared
   GH_TOKEN: ${{ github.token }}
 
 jobs:
@@ -38,7 +38,7 @@ jobs:
         include:
           - os: macos-latest
             target: aarch64-apple-darwin
-            asset: G-Verge-Mac.dmg
+            asset: G-Verge-Mac.dmg G-Verge-Mac.app.tar.gz
           - os: windows-latest
             target: x86_64-pc-windows-msvc
             asset: G-Verge-Windows-Setup.exe
@@ -65,6 +65,13 @@ jobs:
           node-version: '26.13.0'
           cache: pnpm
 
+      - name: Set app version from tag
+        shell: bash
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          node -e 'for (const f of ["package.json", "src-tauri/tauri.conf.json"]) { const j = JSON.parse(require("fs").readFileSync(f)); j.version = process.argv[1]; require("fs").writeFileSync(f, JSON.stringify(j, null, 2) + "\n") }' "$version"
+          sed -i.bak "3s/^version = \".*\"/version = \"$version\"/" src-tauri/Cargo.toml && rm src-tauri/Cargo.toml.bak
+
       - name: Install dependencies and engine
         run: |
           pnpm install --frozen-lockfile
@@ -83,7 +90,9 @@ jobs:
           mkdir dmg
           cp -R "$app" dmg/
           ln -s /Applications dmg/Applications
-          hdiutil create -volname "G Verge" -srcfolder dmg -ov -format UDZO "${{ matrix.asset }}"
+          hdiutil create -volname "G Verge" -srcfolder dmg -ov -format UDZO G-Verge-Mac.dmg
+          # The in-app updater replaces the app with this archive; AppleDouble files would break the signature seal.
+          COPYFILE_DISABLE=1 tar -czf G-Verge-Mac.app.tar.gz -C "$(dirname "$app")" "G Verge.app"
 
       - name: Build Windows installer
         if: runner.os == 'Windows'
@@ -96,11 +105,5 @@ jobs:
 
       - name: Upload to release
         shell: bash
-        run: gh release upload "$GITHUB_REF_NAME" "${{ matrix.asset }}" --clobber --repo "$GITHUB_REPOSITORY"
+        run: gh release upload "$GITHUB_REF_NAME" ${{ matrix.asset }} --clobber --repo "$GITHUB_REPOSITORY"
 
-  publish:
-    needs: build
-    runs-on: ubuntu-latest
-    steps:
-      - name: Publish release
-        run: gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft=false --latest

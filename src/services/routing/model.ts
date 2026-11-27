@@ -32,6 +32,8 @@ export type Workspace = {
 
 export const workspaceKey = 'x-personal-routing'
 export const workspaceDescription = 'personal-routing-workspace-v1'
+/** Marks a VPN whose link was deleted while programs still use it; they stay offline until a new link arrives. */
+export const noLinkKey = 'x-g-verge-no-link'
 
 export const emptyWorkspace = (): Workspace => ({
   version: 1,
@@ -106,8 +108,7 @@ const cryptexPrefix = '(?:/System/Volumes/Preboot/Cryptexes/App/System)?'
 
 export const isSafari = (path: string) => /\/Safari\.app$/.test(path)
 
-export const isWindowsProgram = (path: string) =>
-  /^[a-z]:\\.+\.exe$/i.test(path)
+const isWindowsProgram = (path: string) => /^[a-z]:\\.+\.exe$/i.test(path)
 
 // Folders shared by many unrelated programs; matching them would capture system processes.
 const sharedWindowsFolder =
@@ -192,7 +193,11 @@ export function readConnection(
       `${name}: у каждого сервера должны быть имя и тип подключения.`,
     )
   }
-  if (nodes.length === 0 && Object.keys(feeds).length === 0) {
+  if (
+    nodes.length === 0 &&
+    Object.keys(feeds).length === 0 &&
+    !config[noLinkKey]
+  ) {
     throw new Error(
       `${name}: серверы не найдены. Нужен профиль в формате Clash/Mihomo.`,
     )
@@ -248,6 +253,28 @@ export function chainedThrough(
   return found
 }
 
+/** What loses its route without this connection: programs, sites, all other programs and VPNs chained through it. */
+export function connectionUsers(
+  id: string,
+  workspace: Workspace,
+  sources: { uid: string | null; name: string | null }[],
+): string[] {
+  return [
+    ...(targetSource(workspace.defaultTarget) === id
+      ? ['остальные программы']
+      : []),
+    ...workspace.routes
+      .filter((route) => targetSource(route.target) === id)
+      .map((route) => route.name),
+    ...Object.entries(workspace.chains ?? {})
+      .filter(([, via]) => targetSource(via) === id)
+      .map(
+        ([source]) =>
+          sources.find((item) => item.uid === source)?.name ?? 'другой VPN',
+      ),
+  ]
+}
+
 export function compileWorkspace(
   workspace: Workspace,
   connections: Connection[],
@@ -261,50 +288,48 @@ export function compileWorkspace(
     string,
     { source: Connection; server: string }
   >()
-  const checkTarget = (target: string) => {
-    if (!available.has(target)) {
-      const source = connections.find((item) =>
-        target.startsWith(`${connectionTarget(item.id)}/node/`),
-      )
-      if (source) {
-        const server = decodeURIComponent(
-          target.slice(`${connectionTarget(source.id)}/node/`.length),
-        )
-        if (
-          source.proxies.some((node) => node.name === server) ||
-          Object.keys(source.providers).length > 0
-        ) {
-          chosenServers.set(target, { source, server })
-          return
-        }
-      }
-    }
-    if (!available.has(target))
+  const resolve = (target: string) => {
+    if (available.has(target)) return target
+    const source = connections.find((item) =>
+      target.startsWith(`${connectionTarget(item.id)}/node/`),
+    )
+    if (!source)
       throw new Error('Выбранное подключение больше недоступно. Выбери другое.')
+    const server = decodeURIComponent(
+      target.slice(`${connectionTarget(source.id)}/node/`.length),
+    )
+    if (
+      source.proxies.some((node) => node.name === server) ||
+      Object.keys(source.providers).length > 0
+    ) {
+      chosenServers.set(target, { source, server })
+      return target
+    }
+    // A new link renames or drops countries; the program keeps its VPN with the country chosen in «Мои VPN».
+    return connectionTarget(source.id)
   }
-  checkTarget(workspace.defaultTarget)
-  const chains = Object.fromEntries(
-    Object.entries(workspace.chains ?? {}).filter(([id]) =>
-      connections.some((item) => item.id === id),
-    ),
-  )
-  for (const [id, via] of Object.entries(chains)) {
-    const connection = connections.find((item) => item.id === id)!
-    const hop = targetSource(via)
+  const defaultTarget = resolve(workspace.defaultTarget)
+  const chains: Record<string, string> = {}
+  for (const [id, via] of Object.entries(workspace.chains ?? {})) {
+    const connection = connections.find((item) => item.id === id)
+    if (!connection) continue
     try {
-      if (!hop) throw new Error()
-      checkTarget(via)
+      if (!targetSource(via)) throw new Error()
+      chains[id] = resolve(via)
     } catch {
       throw new Error(
         `${connection.name}: подключение, через которое он работает, больше недоступно. Выбери другое в разделе «Мои VPN».`,
       )
     }
+  }
+  for (const [id, via] of Object.entries(chains)) {
+    const connection = connections.find((item) => item.id === id)!
     // A Tailscale address is reachable only through Tailscale itself, never through a VPN.
     if (connection.bindInterface)
       throw new Error(
         `${connection.name}: сервер Tailscale подключается только напрямую.`,
       )
-    if (chainedThrough(id, chains).has(hop))
+    if (chainedThrough(id, chains).has(targetSource(via)!))
       throw new Error(
         `${connection.name}: подключения не могут работать друг через друга. Для одного из них выбери «Напрямую».`,
       )
@@ -318,15 +343,16 @@ export function compileWorkspace(
     )
   }
   const addRoute = (route: AppRoute) => {
+    let target: string
     try {
-      checkTarget(route.target)
+      target = resolve(route.target)
     } catch {
       throw new Error(
-        `«${route.name}»: выбранный VPN или страна больше недоступны. Выбери другое подключение.`,
+        `«${route.name}»: выбранный VPN больше недоступен. Выбери другое подключение.`,
       )
     }
-    for (const rule of routeRules(route)) {
-      const condition = rule.slice(0, rule.lastIndexOf(`,${route.target}`))
+    for (const rule of routeRules({ ...route, target })) {
+      const condition = rule.slice(0, rule.lastIndexOf(`,${target}`))
       if (seen.has(condition)) {
         // Two programs from one folder share its helper rule; the first choice keeps it.
         if (rule.startsWith('PROCESS-PATH-REGEX,(?i)')) continue
@@ -346,7 +372,7 @@ export function compileWorkspace(
   // Sites chosen one by one stay above the Russian list; programs come after it.
   if (workspace.russiaDirect) rules.push(...russiaRules)
   enabled.filter((item) => item.match !== 'domain').forEach(addRoute)
-  rules.push(`MATCH,${workspace.defaultTarget}`)
+  rules.push(`MATCH,${defaultTarget}`)
 
   const proxies: Record<string, unknown>[] = []
   const providers: Record<string, Record<string, unknown>> = {}
@@ -410,13 +436,13 @@ export function compileWorkspace(
       },
     )
     if (connection.proxies.length === 0 && feeds.length === 0) {
-      throw new Error(`${connection.name}: нет серверов.`)
+      // The link was deleted: programs that chose this VPN stay offline instead of switching to another one.
+      groups.push({ name: target, type: 'select', proxies: ['REJECT'] })
+      continue
     }
-    const preferred = workspace.serverDefaults?.[connection.id]
-    if (preferred && !renamed.has(preferred))
-      throw new Error(
-        `${connection.name}: выбранная страна больше недоступна. Выбери другую в разделе «Мои VPN».`,
-      )
+    // After a new link the old country may be gone; the first one then leads.
+    const chosen = workspace.serverDefaults?.[connection.id]
+    const preferred = chosen && renamed.has(chosen) ? chosen : undefined
     const ordered = [...renamed.values()]
     if (preferred)
       ordered.splice(

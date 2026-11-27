@@ -271,7 +271,8 @@ impl NetworkManager {
         } else {
             headers.insert(
                 USER_AGENT,
-                HeaderValue::from_str(&format!("clash-verge/v{}", env!("CARGO_PKG_VERSION")))?,
+                // Subscription servers pick the config format by this upstream client name and version.
+                HeaderValue::from_static("clash-verge/v2.6.0"),
             );
         }
 

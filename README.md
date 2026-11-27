@@ -53,7 +53,7 @@ Mac подходит с процессором Apple M1 или новее и mac
 
 ## Частые вопросы
 
-**Как обновить?** Скачай файл заново по кнопке выше и установи поверх. Настройки и VPN сохранятся.
+**Как обновить?** Начиная с версии 1.0.5, когда выходит новая версия, в G Verge слева появляется кнопка «Обновить G Verge». Нажми ее, затем «Обновить» в настройках. G Verge скачает новую версию и сама перезапустится. Если у тебя версия 1.0.4 или старше, один раз скачай файл заново по кнопке выше и установи поверх. Настройки и VPN сохранятся.
 
 **Не работает сайт или программа.** Нажми зеленую кнопку, чтобы выключить G Verge, и проверь без нее. Если без G Verge работает, выбери для этой программы другой VPN или страну.
 
@@ -110,7 +110,7 @@ Your VPN link stays on your computer. Do not share it: anyone with the link can 
 
 ### Questions
 
-**How do I update?** Download the file again with the button above and install it over the old version. Your settings and VPNs are kept.
+**How do I update?** From version 1.0.5 on, an «Обновить G Verge» button appears on the left when a new version is out. Press it, then the update button in the settings. G Verge downloads the new version and restarts by itself. On version 1.0.4 or older, download the file again with the button above once and install it over the old version. Your settings and VPNs are kept.
 
 **A site or program does not work.** Click the green button to turn G Verge off and try again. If it works without G Verge, choose another VPN or country for that program.
 

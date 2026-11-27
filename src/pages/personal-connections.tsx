@@ -1,5 +1,6 @@
 import {
   AddRounded,
+  EditRounded,
   RefreshRounded,
   UploadFileRounded,
 } from '@mui/icons-material'
@@ -24,13 +25,33 @@ import { BasePage } from '@/components/base'
 import { RouteChoice } from '@/components/routing/route-choice'
 import { TunnelForm } from '@/components/routing/tunnel-form'
 import { useRoutingWorkspace } from '@/hooks/use-routing-workspace'
-import { chainedThrough, targetSource } from '@/services/routing/model'
+import {
+  chainedThrough,
+  connectionTarget,
+  connectionUsers,
+  serverTarget,
+  targetSource,
+} from '@/services/routing/model'
 import {
   chooseWireGuardFile,
+  clearPersonalVpn,
+  editPersonalVpn,
   importPersonalVpn,
   refreshPersonalVpn,
   removeConnection,
 } from '@/services/routing/workspace'
+
+type Vpn = { uid: string; name: string; empty: boolean }
+
+const vpn = (source: {
+  uid: string | null
+  name: string | null
+  empty?: boolean
+}): Vpn => ({
+  uid: source.uid!,
+  name: source.name ?? 'VPN',
+  empty: !!source.empty,
+})
 
 export default function PersonalConnectionsPage() {
   const {
@@ -47,6 +68,9 @@ export default function PersonalConnectionsPage() {
   } = useRoutingWorkspace()
   const navigate = useNavigate()
   const [adding, setAdding] = useState(false)
+  // The add form doubles as the edit form; editing keeps the VPN's place for its programs.
+  const [editing, setEditing] = useState<Vpn | null>(null)
+  const [removing, setRemoving] = useState<Vpn | null>(null)
   const [name, setName] = useState('')
   const [link, setLink] = useState('')
   const [file, setFile] = useState<{ name: string; text: string } | null>(null)
@@ -56,24 +80,101 @@ export default function PersonalConnectionsPage() {
   const [serverOpen, setServerOpen] = useState(false)
   const [chaining, setChaining] = useState<string[]>([])
   const vpns = data?.sources.filter((source) => !source.viaServer)
+  const users = (uid: string) =>
+    draft && data ? connectionUsers(uid, draft, data.sources) : []
+  const failure = (caught: unknown, fallback: string) =>
+    caught instanceof Error ? caught.message : fallback
+  const openForm = (vpn: Vpn | null) => {
+    setError('')
+    setMessage('')
+    setEditing(vpn)
+    setName(vpn?.name ?? '')
+    setLink('')
+    setFile(null)
+    setAdding(true)
+  }
+  // The engine keeps the old servers until the rules are rebuilt; unsaved choices are not saved behind the user's back.
+  const apply = async () => !dirty && (await save())
   const submit = async (event: React.FormEvent) => {
     event.preventDefault()
     setWorking(true)
     setError('')
     try {
-      await importPersonalVpn(name, file?.text ?? link)
-      await refetch()
+      const newLink = file?.text ?? link
+      if (!editing) {
+        await importPersonalVpn(name, newLink)
+        await refetch()
+        setMessage(
+          'VPN добавлен. Теперь его можно выбрать для любой программы.',
+        )
+      } else {
+        await editPersonalVpn(editing.uid, name, newLink)
+        const fresh = (await refetch()).data?.sources.find(
+          (item) => item.uid === editing.uid,
+        )
+        if (!newLink.trim()) {
+          setMessage(`Название изменено на «${name.trim()}».`)
+        } else {
+          const lost = (draft?.routes ?? [])
+            .filter(
+              (route) =>
+                route.target.startsWith(
+                  `${connectionTarget(editing.uid)}/node/`,
+                ) &&
+                !fresh?.nodes.some(
+                  (node) => serverTarget(editing.uid, node) === route.target,
+                ),
+            )
+            .map((route) => route.name)
+          const applied = await apply()
+          setMessage(
+            [
+              applied
+                ? `Новая ссылка ${name.trim()} сохранена, программы уже работают через нее.`
+                : `Новая ссылка ${name.trim()} сохранена. Нажми «Сохранить выбор», чтобы программы начали ее использовать.`,
+              lost.length
+                ? `Прежней страны больше нет для: ${lost.join(', ')}. Они идут через страну, выбранную у этого VPN.`
+                : '',
+            ]
+              .filter(Boolean)
+              .join(' '),
+          )
+        }
+      }
       setAdding(false)
       setLink('')
       setFile(null)
       setName('')
-      setMessage('VPN добавлен. Теперь его можно выбрать для любой программы.')
-    } catch (failure) {
+    } catch (caught) {
       setError(
-        failure instanceof Error
-          ? failure.message
-          : 'Не удалось добавить VPN. Проверь ссылку и повтори.',
+        failure(caught, 'Не удалось сохранить VPN. Проверь ссылку и повтори.'),
       )
+    } finally {
+      setWorking(false)
+    }
+  }
+  const remove = async (chosen: Vpn) => {
+    setWorking(true)
+    setError('')
+    setMessage('')
+    try {
+      if (users(chosen.uid).length) {
+        await clearPersonalVpn(chosen.uid)
+        await refetch()
+        setMessage(
+          (await apply())
+            ? `Ссылка ${chosen.name} удалена. Его программы остались без интернета, пока ты не вставишь новую ссылку.`
+            : `Ссылка ${chosen.name} удалена. Нажми «Сохранить выбор», чтобы программы перестали использовать прежний VPN.`,
+        )
+      } else {
+        await removeConnection(chosen.uid, draft!)
+        await refetch()
+        setMessage(`${chosen.name} удален.`)
+      }
+      setRemoving(null)
+    } catch (caught) {
+      setRemoving(null)
+      setError(failure(caught, 'Не удалось удалить VPN.'))
     } finally {
       setWorking(false)
     }
@@ -102,10 +203,7 @@ export default function PersonalConnectionsPage() {
         <Button
           variant="contained"
           startIcon={<AddRounded />}
-          onClick={() => {
-            setError('')
-            setAdding(true)
-          }}
+          onClick={() => openForm(null)}
         >
           Добавить VPN
         </Button>
@@ -151,7 +249,7 @@ export default function PersonalConnectionsPage() {
               Скопируй ссылку подписки в своем VPN-сервисе и вставь ее сюда.
               Настройки вручную вводить не нужно.
             </Typography>
-            <Button variant="outlined" onClick={() => setAdding(true)}>
+            <Button variant="outlined" onClick={() => openForm(null)}>
               Вставить ссылку на VPN
             </Button>
           </Box>
@@ -180,18 +278,17 @@ export default function PersonalConnectionsPage() {
                     try {
                       await refreshPersonalVpn(source.uid!)
                       await refetch()
-                      // Programs keep the old servers until the rules are rebuilt.
-                      const applied = !dirty && (await save())
                       setMessage(
-                        applied
+                        (await apply())
                           ? `Список стран для ${source.name} обновлен и уже применен.`
                           : `Список стран для ${source.name} обновлен. Сохрани выбор на экране «Программы», чтобы использовать изменения.`,
                       )
-                    } catch (failure) {
+                    } catch (caught) {
                       setError(
-                        failure instanceof Error
-                          ? failure.message
-                          : 'Не удалось обновить VPN. Повтори позже.',
+                        failure(
+                          caught,
+                          'Не удалось обновить VPN. Повтори позже.',
+                        ),
                       )
                     } finally {
                       setWorking(false)
@@ -201,29 +298,44 @@ export default function PersonalConnectionsPage() {
                   Обновить страны
                 </Button>
               )}
-              <Button
-                color="error"
-                disabled={working || busy || !draft}
-                onClick={async () => {
-                  setError('')
-                  setMessage('')
-                  try {
-                    await removeConnection(source.uid!, draft!)
-                    await refetch()
-                    setMessage(`${source.name} удален.`)
-                  } catch (failure) {
-                    setError(
-                      failure instanceof Error
-                        ? failure.message
-                        : 'Не удалось удалить VPN.',
-                    )
-                  }
-                }}
-              >
-                Удалить
-              </Button>
+              {!source.empty && (
+                <Button
+                  disabled={working || busy}
+                  startIcon={<EditRounded />}
+                  onClick={() => openForm(vpn(source))}
+                >
+                  Изменить
+                </Button>
+              )}
+              {!(source.empty && users(source.uid!).length) && (
+                <Button
+                  color="error"
+                  disabled={working || busy || !draft}
+                  onClick={() => setRemoving(vpn(source))}
+                >
+                  Удалить
+                </Button>
+              )}
             </Stack>
-            {source.problem ? (
+            {source.empty ? (
+              <Alert
+                severity="warning"
+                sx={{ mt: 2 }}
+                action={
+                  <Button
+                    disabled={working || busy}
+                    onClick={() => openForm(vpn(source))}
+                    sx={{ whiteSpace: 'nowrap' }}
+                  >
+                    Вставить ссылку
+                  </Button>
+                }
+              >
+                {users(source.uid!).length
+                  ? `Ссылки нет. Сейчас без интернета: ${users(source.uid!).join(', ')}. Вставь новую ссылку, и они заработают снова. Чтобы убрать ${source.name} совсем, выбери для них другой VPN.`
+                  : 'Ссылки нет. Этот VPN ни для чего не выбран, его можно удалить.'}
+              </Alert>
+            ) : source.problem ? (
               <Alert severity="error">
                 Не удалось прочитать это подключение. Добавь ссылку VPN заново.
               </Alert>
@@ -232,9 +344,12 @@ export default function PersonalConnectionsPage() {
                 <TextField
                   select
                   label="Страна для этого VPN"
-                  value={
-                    draft?.serverDefaults?.[source.uid!] ?? source.nodes[0]
-                  }
+                  value={(() => {
+                    const chosen = draft?.serverDefaults?.[source.uid!]
+                    return chosen && source.nodes.includes(chosen)
+                      ? chosen
+                      : source.nodes[0]
+                  })()}
                   disabled={busy}
                   onChange={(event) => {
                     const serverDefaults = {
@@ -262,7 +377,7 @@ export default function PersonalConnectionsPage() {
               </Typography>
             )}
             {(() => {
-              if (source.problem || !data) return null
+              if (source.problem || source.empty || !data) return null
               const exclude = chainedThrough(source.uid!, draft?.chains)
               if (data.sources.every((item) => exclude.has(item.uid!)))
                 return null
@@ -335,13 +450,19 @@ export default function PersonalConnectionsPage() {
         maxWidth="sm"
       >
         <Box component="form" onSubmit={submit}>
-          <DialogTitle>Добавить VPN</DialogTitle>
+          <DialogTitle>
+            {!editing
+              ? 'Добавить VPN'
+              : editing.empty
+                ? `Новая ссылка для ${editing.name}`
+                : `Изменить ${editing.name}`}
+          </DialogTitle>
           <DialogContent>
             <Stack spacing={2} sx={{ pt: 1 }}>
               <Typography variant="body2">
-                Скопируй ссылку подписки в кабинете или боте своего VPN-сервиса.
-                Можно использовать ту же ссылку, которую ты добавлял в Happ.
-                Если сервис выдает файл WireGuard, выбери его вместо ссылки.
+                {editing
+                  ? 'Вставь новую ссылку от VPN-сервиса. Программы и сайты, выбранные для этого VPN, сразу начнут работать через нее.'
+                  : 'Скопируй ссылку подписки в кабинете или боте своего VPN-сервиса. Можно использовать ту же ссылку, которую ты добавлял в Happ. Если сервис выдает файл WireGuard, выбери его вместо ссылки.'}
               </Typography>
               {error && <Alert severity="error">{error}</Alert>}
               <TextField
@@ -350,7 +471,7 @@ export default function PersonalConnectionsPage() {
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 required
-                autoFocus
+                autoFocus={!editing}
               />
               {file ? (
                 <Stack
@@ -367,13 +488,18 @@ export default function PersonalConnectionsPage() {
                 </Stack>
               ) : (
                 <TextField
-                  label="Ссылка от VPN-сервиса"
+                  label={editing ? 'Новая ссылка' : 'Ссылка от VPN-сервиса'}
                   type="password"
                   value={link}
                   onChange={(e) => setLink(e.target.value)}
-                  required
+                  required={!editing || editing.empty}
+                  autoFocus={!!editing}
                   autoComplete="off"
-                  helperText="Ссылка сохраняется только на этом компьютере. Она дает доступ к твоему VPN, не пересылай ее другим."
+                  helperText={
+                    editing && !editing.empty
+                      ? 'Прежняя ссылка заменится новой. Оставь поле пустым, если меняешь только название.'
+                      : 'Ссылка сохраняется только на этом компьютере. Она дает доступ к твоему VPN, не пересылай ее другим.'
+                  }
                 />
               )}
               {!file && (
@@ -392,10 +518,53 @@ export default function PersonalConnectionsPage() {
               Отмена
             </Button>
             <Button type="submit" variant="contained" disabled={working}>
-              {working ? 'Загружаю VPN…' : 'Добавить VPN'}
+              {working
+                ? 'Загружаю VPN…'
+                : editing
+                  ? 'Сохранить'
+                  : 'Добавить VPN'}
             </Button>
           </DialogActions>
         </Box>
+      </Dialog>
+      <Dialog
+        open={!!removing}
+        onClose={working ? undefined : () => setRemoving(null)}
+        fullWidth
+        maxWidth="sm"
+      >
+        <DialogTitle>Удалить {removing?.name}?</DialogTitle>
+        <DialogContent>
+          {removing && users(removing.uid).length ? (
+            <Stack spacing={2}>
+              <Typography>
+                {removing.name} выбран для: {users(removing.uid).join(', ')}.
+              </Typography>
+              <Typography>
+                После удаления ссылки они останутся без интернета. На другой VPN
+                они сами не переключатся. Вставь в {removing.name} новую ссылку,
+                и они заработают снова, или выбери для них другой VPN.
+              </Typography>
+            </Stack>
+          ) : (
+            <Typography>Ссылка удалится с этого компьютера.</Typography>
+          )}
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setRemoving(null)} disabled={working}>
+            Отмена
+          </Button>
+          <Button
+            color="error"
+            variant="contained"
+            disabled={working}
+            onClick={() => removing && void remove(removing)}
+          >
+            {removing && users(removing.uid).length
+              ? 'Удалить ссылку'
+              : 'Удалить'}
+          </Button>
+        </DialogActions>
       </Dialog>
       {serverOpen && (
         <TunnelForm

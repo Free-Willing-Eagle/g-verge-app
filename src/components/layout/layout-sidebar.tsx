@@ -1,18 +1,22 @@
 import {
   AppsRounded,
   ComputerOutlined,
+  DownloadRounded,
   LanguageOutlined,
   SettingsOutlined,
   WifiOutlined,
 } from '@mui/icons-material'
-import { Box, List, SvgIcon, Typography } from '@mui/material'
+import { Box, Button, List, SvgIcon, Typography } from '@mui/material'
 import { useTranslation } from 'react-i18next'
+import { useNavigate } from 'react-router'
 
 import iconDark from '@/assets/image/icon_dark.svg?react'
 import iconLight from '@/assets/image/icon_light.svg?react'
 import { PowerButton } from '@/components/routing/power-button'
+import { useAppUpdate } from '@/hooks/use-app-update'
 import { navItems } from '@/pages/_navigation'
-import { sharedEdition } from '@/services/routing/platform'
+import { getInstalledApplications } from '@/services/cmds'
+import { useQuery } from '@/services/query-client'
 
 import { LayoutItem } from './layout-item'
 
@@ -23,6 +27,15 @@ interface LayoutSidebarProps {
 
 export const LayoutSidebar = ({ isDark, isCollapsed }: LayoutSidebarProps) => {
   const { t } = useTranslation()
+  const navigate = useNavigate()
+  const { data: update } = useAppUpdate()
+  const { data: installed = [] } = useQuery({
+    queryKey: ['installed-applications'],
+    queryFn: getInstalledApplications,
+    retry: false,
+  })
+  // Remote computers and the own-server exit work through Tailscale; without it the section is noise.
+  const remote = installed.some((app) => /tailscale/i.test(app.name))
   return (
     <div className="layout-content__left">
       <div
@@ -44,6 +57,17 @@ export const LayoutSidebar = ({ isDark, isCollapsed }: LayoutSidebarProps) => {
         </Box>
       </div>
       <PowerButton compact={isCollapsed} />
+      {update && !isCollapsed && (
+        <Button
+          variant="contained"
+          color="warning"
+          startIcon={<DownloadRounded />}
+          onClick={() => navigate('/preferences')}
+          sx={{ mx: 2, mb: 1, whiteSpace: 'nowrap' }}
+        >
+          Обновить
+        </Button>
+      )}
       <List className="the-menu">
         <LayoutItem
           to="/"
@@ -66,7 +90,7 @@ export const LayoutSidebar = ({ isDark, isCollapsed }: LayoutSidebarProps) => {
         >
           Мои VPN
         </LayoutItem>
-        {!sharedEdition && (
+        {remote && (
           <LayoutItem
             to="/remote-computers"
             icon={[

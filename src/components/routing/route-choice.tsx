@@ -7,6 +7,8 @@ export type VisibleSource = {
   name: string | null
   nodes?: string[]
   viaServer?: boolean
+  /** The link was deleted; the VPN keeps its programs offline until a new one is added. */
+  empty?: boolean
 }
 
 export function RouteChoice({
@@ -48,7 +50,9 @@ export function RouteChoice({
         value: connectionTarget(source.uid!),
         name: source.viaServer
           ? `${source.name ?? 'Мой сервер'} (Tailscale)`
-          : (source.name ?? 'Мое подключение'),
+          : source.empty
+            ? `${source.name ?? 'VPN'} (нет ссылки)`
+            : (source.name ?? 'Мое подключение'),
       })),
   ]
   const nodes = selected?.nodes ?? []
@@ -92,7 +96,7 @@ export function RouteChoice({
               (name) => serverTarget(selected.uid!, name) === value,
             ) && (
               <MenuItem value={value} disabled>
-                Прежнее подключение недоступно
+                Прежней страны нет, работает как в «Мои VPN»
               </MenuItem>
             )}
           {nodes.map((name) => (

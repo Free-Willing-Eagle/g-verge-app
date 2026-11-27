@@ -11,6 +11,7 @@ import {
   deleteProfile,
   getNetworkInterfacesInfo,
   getProfiles,
+  patchProfile,
   patchProfilesConfig,
   patchClashMode,
   readProfileFile,
@@ -22,6 +23,7 @@ import parseUri from '@/utils/uri-parser'
 import {
   compileWorkspace,
   emptyWorkspace,
+  noLinkKey,
   readConnection,
   targetSource,
   workspaceDescription,
@@ -35,7 +37,7 @@ import {
   subscriptionKey,
 } from './subscription'
 
-export const serverExitDescription = 'g-verge:tailscale-exit'
+const serverExitDescription = 'g-verge:tailscale-exit'
 
 const inTailscaleRange = (ip: string) => {
   const [a, b] = ip.split('.').map(Number)
@@ -104,6 +106,7 @@ export async function loadWorkspace() {
                   )
                 : [],
               subscription: !!content[subscriptionKey],
+              empty: !!content[noLinkKey],
               problem: false,
             }
           } catch {
@@ -113,6 +116,7 @@ export async function loadWorkspace() {
               viaServer,
               nodes: [],
               subscription: false,
+              empty: false,
               problem: true,
             }
           }
@@ -189,7 +193,9 @@ export async function applyWorkspace(workspace: Workspace) {
       for (const [sourceId, server] of Object.entries(
         workspace.serverDefaults ?? {},
       )) {
-        if (!workspace.sourceIds.includes(sourceId)) continue
+        // A replaced link may no longer have this country; the group then starts with the first one.
+        const connection = connections.find((item) => item.id === sourceId)
+        if (!connection?.proxies.some((node) => node.name === server)) continue
         await selectNodeForGroup(
           `connection-${sourceId}`,
           `connection-${sourceId}/${server}`,
@@ -302,48 +308,79 @@ export async function chooseWireGuardFile() {
   }
 }
 
-export async function importPersonalVpn(name: string, link: string) {
-  const value = link.trim()
+const vpnRevalidate = {
+  id: 'personal-routing-workspace',
+  errorNotice: false,
+  revalidate: [['getProfiles'], ['personal-routing-workspace']],
+} as const
+
+async function checkVpnName(name: string, except?: string) {
   if (!name.trim())
     throw new Error('Укажи название, чтобы отличать этот VPN от остальных.')
-  return mutate(
-    async () => {
-      const existing = await getProfiles()
-      if (
-        existing.items?.some(
-          (item) =>
-            item.name?.trim().toLowerCase() === name.trim().toLowerCase(),
-        )
-      )
-        throw new Error(
-          'VPN с таким названием уже добавлен. Обнови его в списке или укажи другое название.',
-        )
-      const config = /^https?:\/\//i.test(value)
-        ? await downloadSubscription(value)
-        : /^\s*\[interface\]/im.test(value)
-          ? { proxies: [{ ...parseWireGuard(value), name: name.trim() }] }
-          : { proxies: [parseUri(value)] }
-      readConnection('new', name, config)
-      await createProfile(
-        { type: 'local', name: name.trim(), desc: 'g-verge:vpn' },
-        dump(
-          {
-            ...config,
-            ...(/^https?:\/\//i.test(value)
-              ? { [subscriptionKey]: { url: value } }
-              : {}),
-            rules: ['MATCH,DIRECT'],
-          },
-          { noRefs: true, lineWidth: -1 },
-        ),
-      )
-    },
-    {
-      id: 'personal-routing-workspace',
-      errorNotice: false,
-      revalidate: [['getProfiles'], ['personal-routing-workspace']],
-    },
+  const existing = await getProfiles()
+  if (
+    existing.items?.some(
+      (item) =>
+        item.uid !== except &&
+        item.name?.trim().toLowerCase() === name.trim().toLowerCase(),
+    )
   )
+    throw new Error(
+      'VPN с таким названием уже добавлен. Обнови его в списке или укажи другое название.',
+    )
+}
+
+/** Downloads or parses the link before anything is saved, so a bad link never replaces a working one. */
+async function vpnFile(name: string, link: string) {
+  const value = link.trim()
+  const subscription = /^https?:\/\//i.test(value)
+  const config = subscription
+    ? await downloadSubscription(value)
+    : /^\s*\[interface\]/im.test(value)
+      ? { proxies: [{ ...parseWireGuard(value), name: name.trim() }] }
+      : { proxies: [parseUri(value)] }
+  readConnection('new', name, config)
+  return dump(
+    {
+      ...config,
+      ...(subscription ? { [subscriptionKey]: { url: value } } : {}),
+      rules: ['MATCH,DIRECT'],
+    },
+    { noRefs: true, lineWidth: -1 },
+  )
+}
+
+export async function importPersonalVpn(name: string, link: string) {
+  return mutate(async () => {
+    await checkVpnName(name)
+    await createProfile(
+      { type: 'local', name: name.trim(), desc: 'g-verge:vpn' },
+      await vpnFile(name, link),
+    )
+  }, vpnRevalidate)
+}
+
+/** Keeps the VPN's place, so programs and sites that chose it work again with the new link. */
+export async function editPersonalVpn(uid: string, name: string, link: string) {
+  return mutate(async () => {
+    await checkVpnName(name, uid)
+    if (link.trim() && !(await saveProfileFile(uid, await vpnFile(name, link))))
+      throw new Error('Не удалось сохранить новую ссылку. Прежняя осталась.')
+    await patchProfile(uid, { name: name.trim() })
+  }, vpnRevalidate)
+}
+
+/** Programs that chose this VPN stay without internet until a new link is put in its place. */
+export async function clearPersonalVpn(uid: string) {
+  return mutate(async () => {
+    if (
+      !(await saveProfileFile(
+        uid,
+        dump({ [noLinkKey]: true, proxies: [], rules: ['MATCH,DIRECT'] }),
+      ))
+    )
+      throw new Error('Не удалось удалить ссылку. Повтори позже.')
+  }, vpnRevalidate)
 }
 
 export async function refreshPersonalVpn(uid: string) {

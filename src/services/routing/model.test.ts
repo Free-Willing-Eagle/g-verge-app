@@ -4,6 +4,7 @@ import {
   compileWorkspace,
   connectionTarget,
   emptyWorkspace,
+  noLinkKey,
   readConnection,
   routeRules,
   serverTarget,
@@ -206,6 +207,42 @@ describe('personal routing compilation', () => {
         (group) => group.name === serverTarget('vpn', 'Berlin'),
       )?.proxies,
     ).toEqual(['connection-vpn/Berlin'])
+  })
+  it('keeps programs on their VPN when its link is replaced or deleted', () => {
+    const replaced = readConnection('vpn', 'Мой VPN', {
+      proxies: [
+        { name: 'Paris', type: 'socks5', server: '127.0.0.1', port: 1080 },
+      ],
+    })
+    const deleted = readConnection('old', 'Старый VPN', { [noLinkKey]: true })
+    const result = compileWorkspace(
+      {
+        ...emptyWorkspace(),
+        serverDefaults: { vpn: 'London' },
+        chains: { vpn: connectionTarget('old') },
+        routes: [
+          { ...route, target: serverTarget('vpn', 'London') },
+          {
+            ...route,
+            id: 'second',
+            value: '/Applications/Claude.app',
+            target: serverTarget('old', 'Berlin'),
+          },
+        ],
+      },
+      [replaced, deleted],
+    )
+    expect(result.rules).toContain(
+      'PROCESS-PATH-REGEX,^(?:/System/Volumes/Preboot/Cryptexes/App/System)?/Applications/Google Chrome\\.app/.*,connection-vpn',
+    )
+    expect(result.rules).toContain(
+      'PROCESS-PATH-REGEX,^(?:/System/Volumes/Preboot/Cryptexes/App/System)?/Applications/Claude\\.app/.*,connection-old',
+    )
+    expect(
+      result['proxy-groups'].find((group) => group.name === 'connection-old')
+        ?.proxies,
+    ).toEqual(['REJECT'])
+    expect(result.proxies[0]['dialer-proxy']).toBe('connection-old')
   })
   it('makes a website exception take precedence over its browser', () => {
     const result = compileWorkspace(
