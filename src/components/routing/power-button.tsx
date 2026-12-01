@@ -7,7 +7,7 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material'
-import { useEffect, useEffectEvent, useState } from 'react'
+import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { getBaseConfig } from 'tauri-plugin-mihomo-api'
 
 import { useRoutingStatus } from '@/hooks/use-routing-status'
@@ -27,6 +27,19 @@ const colors = {
   off: '#c62828',
   checking: '#757575',
   problem: '#ed6c02',
+}
+
+// One automatic retry a minute, three per outage: rides out a core restart without looping on a real fault.
+const RECOVERY_INTERVAL_MS = 60_000
+const RECOVERY_ATTEMPTS = 3
+
+type Action = 'on' | 'off' | 'recover' | 'dns'
+
+const actionLabels: Record<Action, string> = {
+  on: 'Включаю…',
+  off: 'Выключаю…',
+  recover: 'Восстанавливаю подключение…',
+  dns: 'Исправляю DNS…',
 }
 
 async function waitFor(check: () => Promise<boolean>, seconds: number) {
@@ -65,9 +78,11 @@ export function PowerButton({ compact }: { compact: boolean }) {
   const { verge, patchVerge } = useVerge()
   const { save, dirty, data } = useRoutingWorkspace()
   const status = useRoutingStatus()
-  const [busy, setBusy] = useState(false)
+  const [action, setAction] = useState<Action | null>(null)
   const [error, setError] = useState('')
+  const recoveryRef = useRef({ attempts: 0, lastAt: 0 })
   const enabled = verge?.enable_tun_mode ?? false
+  const busy = action !== null
 
   const turnOn = async () => {
     if (dirty)
@@ -91,9 +106,9 @@ export function PowerButton({ compact }: { compact: boolean }) {
   }
 
   const toggle = async () => {
-    setBusy(true)
-    setError('')
     const wasOn = status.state === 'on'
+    setAction(wasOn ? 'off' : 'on')
+    setError('')
     try {
       if (wasOn) await patchVerge({ enable_tun_mode: false })
       else await turnOn()
@@ -107,13 +122,41 @@ export function PowerButton({ compact }: { compact: boolean }) {
           : 'Не удалось переключить G Verge. Повтори через несколько секунд.',
       )
     } finally {
-      setBusy(false)
+      setAction(null)
     }
   }
 
+  // The tunnel can drop while the window is closed; bring it back without waiting for a click.
+  const recover = useEffectEvent(async () => {
+    const tries = recoveryRef.current
+    if (busy || dirty || !enabled || tries.attempts >= RECOVERY_ATTEMPTS) return
+    if (Date.now() - tries.lastAt < RECOVERY_INTERVAL_MS) return
+    // Installing the service asks for the password, so only a click may start it.
+    const runtime = await getRuntimeState().catch(() => null)
+    if (!runtime?.tunCapable) return
+    tries.attempts += 1
+    tries.lastAt = Date.now()
+    setAction('recover')
+    try {
+      await turnOn()
+    } catch {
+      // Still orange afterwards: the button keeps offering the manual path.
+    } finally {
+      setAction(null)
+      await revalidateQuery(['personal-routing-status']).catch(() => undefined)
+    }
+  })
+  useEffect(() => {
+    if (status.state === 'on') recoveryRef.current.attempts = 0
+    if (status.state !== 'problem') return
+    void recover()
+    const timer = setInterval(() => void recover(), RECOVERY_INTERVAL_MS)
+    return () => clearInterval(timer)
+  }, [status.state])
+
   // Tailscale gets a new device name after a restart; re-saving rebinds the server exit to it.
   const fixDns = async () => {
-    setBusy(true)
+    setAction('dns')
     setError('')
     try {
       await stopTailscaleDns()
@@ -123,7 +166,7 @@ export function PowerButton({ compact }: { compact: boolean }) {
         'Не удалось исправить DNS. Открой Tailscale и выключи «Use Tailscale DNS settings».',
       )
     } finally {
-      setBusy(false)
+      setAction(null)
     }
   }
 
@@ -136,10 +179,8 @@ export function PowerButton({ compact }: { compact: boolean }) {
 
   const state = busy ? 'checking' : status.state
   const color = colors[state]
-  const label = busy
-    ? enabled
-      ? 'Выключаю…'
-      : 'Включаю…'
+  const label = action
+    ? actionLabels[action]
     : status.state === 'on'
       ? 'Выключить G Verge'
       : 'Включить G Verge'
@@ -177,7 +218,11 @@ export function PowerButton({ compact }: { compact: boolean }) {
                 {busy ? label : status.title}
               </Typography>
               <Typography variant="caption" sx={{ opacity: 0.9 }}>
-                {busy ? `Может появиться запрос ${deviceOs}` : status.detail}
+                {action === 'on'
+                  ? `Может появиться запрос ${deviceOs}`
+                  : busy
+                    ? 'Это займет несколько секунд'
+                    : status.detail}
               </Typography>
             </Box>
           )}

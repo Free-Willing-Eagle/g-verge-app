@@ -117,7 +117,13 @@ mod app_init {
         logging!(debug, Type::Setup, "初始化窗口状态管理...");
         let window_state_plugin = tauri_plugin_window_state::Builder::new()
             .with_filename(files::WINDOW_STATE)
-            .with_state_flags(tauri_plugin_window_state::StateFlags::default())
+            // Restoring visibility or native fullscreen onto the hidden, still loading window breaks
+            // macOS Spaces and the title bar; the app decides when the window is shown.
+            .with_state_flags(
+                tauri_plugin_window_state::StateFlags::all()
+                    - tauri_plugin_window_state::StateFlags::VISIBLE
+                    - tauri_plugin_window_state::StateFlags::FULLSCREEN,
+            )
             .build();
         app.handle().plugin(window_state_plugin)?;
         Ok(())
@@ -275,28 +281,28 @@ pub fn run() -> std::process::ExitCode {
         }
 
         #[cfg(target_os = "macos")]
-        pub async fn handle_reopen(has_visible_windows: bool) {
+        pub async fn handle_reopen() {
             if lightweight::is_in_lightweight_mode() {
                 lightweight::exit_lightweight_mode().await;
                 return;
             }
 
-            if !has_visible_windows {
-                handle::Handle::global().set_activation_policy_regular();
-                let _ = WindowManager::show_main_window().await;
-            }
+            // A visible window can still sit behind others or on another Space.
+            let _ = WindowManager::show_main_window().await;
         }
 
         pub fn handle_window_close(api: &tauri::WindowEvent) {
-            #[cfg(target_os = "macos")]
-            handle::Handle::global().set_activation_policy_accessory();
-
             if core::handle::Handle::global().is_exiting() {
                 return;
             }
 
             if let tauri::WindowEvent::CloseRequested { api, .. } = api {
                 api.prevent_close();
+                #[cfg(target_os = "macos")]
+                AsyncHandler::spawn(|| async {
+                    WindowManager::hide_main_window_leaving_fullscreen().await;
+                });
+                #[cfg(not(target_os = "macos"))]
                 if let Some(window) = WindowManager::get_main_window() {
                     let _ = window.hide();
                 }
@@ -373,14 +379,12 @@ pub fn run() -> std::process::ExitCode {
             event_handlers::handle_ready_resumed(app_handle);
         }
         #[cfg(target_os = "macos")]
-        tauri::RunEvent::Reopen {
-            has_visible_windows, ..
-        } => {
+        tauri::RunEvent::Reopen { .. } => {
             if core::handle::Handle::global().is_exiting() {
                 return;
             }
             AsyncHandler::spawn(move || async move {
-                event_handlers::handle_reopen(has_visible_windows).await;
+                event_handlers::handle_reopen().await;
             });
         }
         tauri::RunEvent::Exit => {

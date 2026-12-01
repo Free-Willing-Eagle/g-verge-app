@@ -71,7 +71,14 @@ fn find_applications() -> Vec<InstalledApplication> {
     use std::os::windows::process::CommandExt;
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
     let Ok(output) = std::process::Command::new("powershell.exe")
-        .args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", SHORTCUT_SCRIPT])
+        .args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-Command",
+            SHORTCUT_SCRIPT,
+        ])
         .creation_flags(CREATE_NO_WINDOW)
         .output()
     else {

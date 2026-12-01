@@ -3,6 +3,8 @@ use clash_verge_limiter::Limiter;
 use clash_verge_logging::{Type, logging};
 use std::pin::Pin;
 use std::sync::LazyLock;
+#[cfg(target_os = "macos")]
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 use tauri::{Manager as _, WebviewWindow, Wry};
 
@@ -33,6 +35,14 @@ static WINDOW_OPERATION_LIMITER: LazyLock<Limiter> = LazyLock::new(|| {
     )
 });
 
+/// Bumped whenever the window is shown, so a delayed hide never undoes a newer show.
+#[cfg(target_os = "macos")]
+static WINDOW_SHOW_GENERATION: AtomicU64 = AtomicU64::new(0);
+
+/// macOS animates leaving fullscreen for about half a second and reports no end of it here.
+#[cfg(target_os = "macos")]
+const FULLSCREEN_EXIT_DELAY: Duration = Duration::from_millis(900);
+
 fn should_handle_window_operation() -> bool {
     let allow = WINDOW_OPERATION_LIMITER.check();
     if !allow {
@@ -48,6 +58,28 @@ impl WindowManager {
     fn set_macos_activation_policy_regular() {
         logging!(debug, Type::Window, "应用 macOS 特定的激活策略");
         handle::Handle::global().set_activation_policy_regular();
+    }
+
+    /// Ordering out a native-fullscreen window leaves an empty Space behind and a window the app
+    /// can no longer control, so leave fullscreen first and hide once the animation is over.
+    #[cfg(target_os = "macos")]
+    pub async fn hide_main_window_leaving_fullscreen() {
+        let Some(window) = Self::get_main_window() else {
+            return;
+        };
+        let generation = WINDOW_SHOW_GENERATION.load(Ordering::SeqCst);
+        if window.is_fullscreen().unwrap_or(false) {
+            if let Err(e) = window.set_fullscreen(false) {
+                logging!(warn, Type::Window, "退出全屏失败: {}", e);
+            }
+            tokio::time::sleep(FULLSCREEN_EXIT_DELAY).await;
+            if WINDOW_SHOW_GENERATION.load(Ordering::SeqCst) != generation || handle::Handle::global().is_exiting() {
+                return;
+            }
+        }
+        if let Err(e) = window.hide() {
+            logging!(warn, Type::Window, "隐藏窗口失败: {}", e);
+        }
     }
 
     fn get_main_window_with_state() -> (Option<WebviewWindow<Wry>>, WindowState) {
@@ -179,7 +211,10 @@ impl WindowManager {
     fn activate_window(window: &WebviewWindow<Wry>) -> WindowOperationResult {
         logging!(debug, Type::Window, "开始激活窗口");
         #[cfg(target_os = "macos")]
-        Self::set_macos_activation_policy_regular();
+        {
+            WINDOW_SHOW_GENERATION.fetch_add(1, Ordering::SeqCst);
+            Self::set_macos_activation_policy_regular();
+        }
 
         // After renderer termination, defer show/focus until reload finishes to avoid a white flash.
         #[allow(unused_mut)]
@@ -255,7 +290,10 @@ impl WindowManager {
             }
 
             #[cfg(target_os = "macos")]
-            Self::set_macos_activation_policy_regular();
+            {
+                WINDOW_SHOW_GENERATION.fetch_add(1, Ordering::SeqCst);
+                Self::set_macos_activation_policy_regular();
+            }
 
             match build_new_window().await {
                 Ok(_) => {
@@ -275,11 +313,6 @@ impl WindowManager {
         if let Some(window) = Self::get_main_window() {
             let _ = window.destroy();
             logging!(info, Type::Window, "窗口已摧毁");
-            #[cfg(target_os = "macos")]
-            {
-                logging!(debug, Type::Window, "应用 macOS 特定的激活策略");
-                handle::Handle::global().set_activation_policy_accessory();
-            }
             return WindowOperationResult::Destroyed;
         }
         WindowOperationResult::Failed
