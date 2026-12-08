@@ -137,7 +137,7 @@ pub enum RemoteApplication {
 #[tauri::command]
 #[specta::specta]
 pub async fn open_remote_application(app: tauri::AppHandle, application: RemoteApplication) -> Result<(), String> {
-    use tauri_plugin_opener::OpenerExt;
+    use tauri_plugin_opener::OpenerExt as _;
     let name = match application {
         RemoteApplication::Tailscale => "Tailscale",
         RemoteApplication::Windows => "Windows App",

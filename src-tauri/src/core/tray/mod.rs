@@ -1,5 +1,6 @@
 use crate::config::{IProfilePreview, IVerge};
 use crate::core::lightweight;
+use crate::core::routing_status::{self, RoutingState};
 use crate::core::tray::menu_def::TrayAction;
 use crate::process::AsyncHandler;
 use crate::singleton;
@@ -72,10 +73,6 @@ impl TrayState {
         } else {
             IconKind::Common
         };
-        Self::load_icon(verge, kind).await
-    }
-
-    async fn load_icon(verge: &IVerge, kind: IconKind) -> (bool, Cow<'_, [u8]>) {
         let (custom_enabled, icon_name) = match kind {
             IconKind::Common => (verge.common_tray_icon.unwrap_or(false), "common"),
             IconKind::SysProxy => (verge.sysproxy_tray_icon.unwrap_or(false), "sysproxy"),
@@ -89,39 +86,17 @@ impl TrayState {
             return (true, Cow::Owned(data));
         }
 
-        Self::default_icon(verge, kind)
+        (false, Cow::Borrowed(Self::status_icon(routing_status::current().await)))
     }
 
-    #[allow(clippy::missing_const_for_fn)]
-    fn default_icon(verge: &IVerge, kind: IconKind) -> (bool, Cow<'_, [u8]>) {
-        #[cfg(target_os = "macos")]
-        {
-            let is_mono = verge.tray_icon.as_deref().unwrap_or("monochrome") == "monochrome";
-            if is_mono {
-                return (
-                    false,
-                    match kind {
-                        IconKind::Common => Cow::Borrowed(include_bytes!("../../../icons/tray-icon-mono.ico")),
-                        IconKind::SysProxy => {
-                            Cow::Borrowed(include_bytes!("../../../icons/tray-icon-sys-mono-new.ico"))
-                        }
-                        IconKind::Tun => Cow::Borrowed(include_bytes!("../../../icons/tray-icon-tun-mono-new.ico")),
-                    },
-                );
-            }
+    /// Colored so the status reads on light and dark menu bars alike; a template icon would lose the color.
+    const fn status_icon(state: RoutingState) -> &'static [u8] {
+        match state {
+            RoutingState::Off => include_bytes!("../../../icons/tray-status-off.png"),
+            RoutingState::On => include_bytes!("../../../icons/tray-status-on.png"),
+            RoutingState::Checking | RoutingState::Problem => include_bytes!("../../../icons/tray-status-problem.png"),
+            RoutingState::Failed => include_bytes!("../../../icons/tray-status-failed.png"),
         }
-
-        #[cfg(not(target_os = "macos"))]
-        let _ = verge;
-
-        (
-            false,
-            match kind {
-                IconKind::Common => Cow::Borrowed(include_bytes!("../../../icons/tray-icon.ico")),
-                IconKind::SysProxy => Cow::Borrowed(include_bytes!("../../../icons/tray-icon-sys.ico")),
-                IconKind::Tun => Cow::Borrowed(include_bytes!("../../../icons/tray-icon-tun.ico")),
-            },
-        )
     }
 }
 
@@ -255,15 +230,16 @@ impl Tray {
             return Ok(());
         };
 
-        let (_is_custom_icon, icon_bytes) = TrayState::get_tray_icon(verge).await;
+        let (is_custom_icon, icon_bytes) = TrayState::get_tray_icon(verge).await;
 
         let template = {
             #[cfg(target_os = "macos")]
             {
-                verge.tray_icon.as_ref().is_none_or(|v| v == "monochrome")
+                is_custom_icon && verge.tray_icon.as_ref().is_none_or(|v| v == "monochrome")
             }
             #[cfg(not(target_os = "macos"))]
             {
+                let _ = is_custom_icon;
                 false
             }
         };
@@ -281,56 +257,14 @@ impl Tray {
         }
 
         let app_handle = handle::Handle::app_handle();
-
-        let verge = Config::verge().await.latest_arc();
-        let system_proxy = verge.enable_system_proxy.unwrap_or(false);
-        let tun_mode = verge.enable_tun_mode.unwrap_or(false) && crate::core::runstate::RUN_STATE.state().tun_capable();
-
-        let switch_str = |flag: bool| {
-            if flag { "on" } else { "off" }
-        };
-
-        let mut current_profile_name = "None".into();
-        {
-            let profiles = Config::profiles().await;
-            let profiles = profiles.latest_arc();
-            if let Some(current_profile_uid) = profiles.current.as_ref()
-                && let Ok(profile) = profiles.get_item(current_profile_uid)
-            {
-                current_profile_name = match &profile.name {
-                    Some(profile_name) => profile_name.to_string(),
-                    None => current_profile_name,
-                };
-            }
-        }
-
-        let sys_proxy_text = clash_verge_i18n::t!("tray.tooltip.systemProxy");
-        let tun_text = clash_verge_i18n::t!("tray.tooltip.tun");
-        let profile_text = clash_verge_i18n::t!("tray.tooltip.profile");
-
-        let v = env!("CARGO_PKG_VERSION");
-        let reassembled_version = v.split_once('+').map_or_else(
-            || v.into(),
-            |(main, rest)| format!("{main}+{}", rest.split('.').next().unwrap_or("")),
-        );
-
-        let tooltip = format!(
-            "Clash Verge {}\n{}: {}\n{}: {}\n{}: {}",
-            reassembled_version,
-            sys_proxy_text,
-            switch_str(system_proxy),
-            tun_text,
-            switch_str(tun_mode),
-            profile_text,
-            current_profile_name
-        );
+        let tooltip = routing_status::tooltip(routing_status::current().await);
 
         let Some(tray) = app_handle.tray_by_id(TRAY_ID) else {
             logging!(warn, Type::Tray, "Failed to update tray tooltip: tray not found");
             return Ok(());
         };
 
-        logging_error!(Type::Tray, tray.set_tooltip(Some(&tooltip)));
+        logging_error!(Type::Tray, tray.set_tooltip(Some(tooltip)));
 
         Ok(())
     }
@@ -369,11 +303,14 @@ impl Tray {
 
         let verge = Config::verge().await.data_arc();
 
-        let icon_bytes = TrayState::get_tray_icon(&verge).await.1;
+        let (is_custom_icon, icon_bytes) = TrayState::get_tray_icon(&verge).await;
         let icon = tauri::image::Image::from_bytes(&icon_bytes)?;
 
         #[cfg(target_os = "linux")]
-        let builder = TrayIconBuilder::with_id(TRAY_ID).icon(icon).icon_as_template(false);
+        let builder = {
+            let _ = is_custom_icon;
+            TrayIconBuilder::with_id(TRAY_ID).icon(icon).icon_as_template(false)
+        };
 
         #[cfg(any(target_os = "macos", target_os = "windows"))]
         let show_menu_on_left_click = verge.tray_event.as_ref().is_some_and(|v| v == "tray_menu");
@@ -383,7 +320,7 @@ impl Tray {
         #[cfg(target_os = "macos")]
         {
             let is_monochrome = verge.tray_icon.as_ref().is_none_or(|v| v == "monochrome");
-            builder = builder.icon_as_template(is_monochrome);
+            builder = builder.icon_as_template(is_custom_icon && is_monochrome);
         }
 
         #[cfg(any(target_os = "macos", target_os = "windows"))]

@@ -442,6 +442,10 @@ export const getRuntimeState = async () => {
   return commands.getRuntimeState()
 }
 
+export const getRoutingStatus = async () => {
+  return commands.getRoutingStatus()
+}
+
 export const getPendingFailures = async () => {
   return commands.getPendingFailures()
 }

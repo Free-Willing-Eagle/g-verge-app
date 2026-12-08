@@ -580,18 +580,20 @@ impl CoreManager {
             );
             return Ok(());
         }
-        if let Err(error) = proxy_control::apply().await {
-            #[cfg(target_os = "macos")]
-            if defer_until_network && proxy_control::is_missing_network_service_failure(&error) {
-                logging!(
-                    debug,
-                    Type::Core,
-                    "network service disappeared; the system proxy waits for its return"
-                );
-                return Ok(());
-            }
-            return Err(error);
+        let applied = proxy_control::apply().await;
+        #[cfg(target_os = "macos")]
+        if let Err(error) = &applied
+            && defer_until_network
+            && proxy_control::is_missing_network_service_failure(error)
+        {
+            logging!(
+                debug,
+                Type::Core,
+                "network service disappeared; the system proxy waits for its return"
+            );
+            return Ok(());
         }
+        applied?;
         if !expectation.is_valid(
             self.get_running_mode().as_ref(),
             self.current_core_readiness_generation(),

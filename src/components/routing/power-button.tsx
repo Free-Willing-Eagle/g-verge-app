@@ -13,6 +13,7 @@ import { getBaseConfig } from 'tauri-plugin-mihomo-api'
 import { useRoutingStatus } from '@/hooks/use-routing-status'
 import { useRoutingWorkspace } from '@/hooks/use-routing-workspace'
 import { useVerge } from '@/hooks/use-verge'
+import type { RoutingState } from '@/services/bindings'
 import {
   getRuntimeState,
   installService,
@@ -22,14 +23,17 @@ import {
 import { revalidateQuery } from '@/services/query-client'
 import { deviceOs, isWindows } from '@/services/routing/platform'
 
-const colors = {
+// Same colors as the tray icons in src-tauri/icons/tray-status-*.png.
+const colors: Record<RoutingState, string> = {
   on: '#2e7d32',
-  off: '#c62828',
-  checking: '#757575',
+  off: '#757575',
+  checking: '#ed6c02',
   problem: '#ed6c02',
+  failed: '#c62828',
 }
 
 // One automatic retry a minute, three per outage: rides out a core restart without looping on a real fault.
+// FAILED_AFTER in src-tauri/src/core/routing_status/tracker.rs turns the state red once these run out.
 const RECOVERY_INTERVAL_MS = 60_000
 const RECOVERY_ATTEMPTS = 3
 

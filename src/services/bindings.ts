@@ -45,6 +45,8 @@ export const commands = {
   /**  Returns one coherent core/service snapshot instead of independently refreshed state. */
   getRuntimeState: () =>
     __TAURI_INVOKE<RunStateView_Serialize>('get_runtime_state'),
+  /**  Shared by the window button and the tray icon, so both always agree. */
+  getRoutingStatus: () => __TAURI_INVOKE<RoutingState>('get_routing_status'),
   getPendingFailures: () =>
     __TAURI_INVOKE<PendingFailure[]>('get_pending_failures'),
   getSidecarFailure: () =>
@@ -1006,6 +1008,8 @@ export type ProxyViewV1_Serialize = {
 }
 
 export type RemoteApplication = 'tailscale' | 'windows'
+
+export type RoutingState = 'off' | 'on' | 'checking' | 'problem' | 'failed'
 
 export type RunStateView = RunStateView_Serialize | RunStateView_Deserialize
 
