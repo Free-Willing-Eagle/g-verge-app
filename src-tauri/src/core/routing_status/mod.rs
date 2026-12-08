@@ -3,6 +3,7 @@
 mod tracker;
 
 use std::sync::LazyLock;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use clash_verge_logging::logging_error;
@@ -13,7 +14,7 @@ use tracker::Tracker;
 
 use crate::config::Config;
 use crate::core::handle::{self, Handle};
-use crate::core::manager::RunningMode;
+use crate::core::manager::{CoreManager, RunningMode};
 use crate::core::runstate::RUN_STATE;
 use crate::core::tray::Tray;
 use crate::process::AsyncHandler;
@@ -25,6 +26,7 @@ const WORKSPACE_DESCRIPTION: &str = "personal-routing-workspace-v1";
 
 static TRACKER: LazyLock<Mutex<Tracker>> = LazyLock::new(Default::default);
 static STATE: Mutex<RoutingState> = Mutex::new(RoutingState::Off);
+static RECOVERING: AtomicBool = AtomicBool::new(false);
 
 pub fn start() {
     AsyncHandler::spawn(|| async {
@@ -65,9 +67,15 @@ async fn check() {
     let requested = Config::verge().await.latest_arc().enable_tun_mode.unwrap_or(false);
     let working = requested && is_working().await;
     let service_usable = RUN_STATE.state().tun_capable();
-    let state = TRACKER
-        .lock()
-        .observe(Instant::now(), requested, working, service_usable);
+    let now = Instant::now();
+    let (state, attempt) = {
+        let mut tracker = TRACKER.lock();
+        let state = tracker.observe(now, requested, working, service_usable);
+        (state, tracker.take_recovery(now, state))
+    };
+    if let Some(attempt) = attempt {
+        start_recovery(attempt);
+    }
     let changed = std::mem::replace(&mut *STATE.lock(), state) != state;
     if changed {
         logging!(info, Type::Tray, "G Verge status: {state:?}");
@@ -75,6 +83,47 @@ async fn check() {
         logging_error!(Type::Tray, Tray::global().update_icon(&verge).await);
         logging_error!(Type::Tray, Tray::global().update_tooltip().await);
     }
+}
+
+/// Runs here rather than in the window, which is usually closed or not even created.
+fn start_recovery(attempt: u8) {
+    if RECOVERING.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    AsyncHandler::spawn(move || async move {
+        match recover(attempt).await {
+            Ok(true) => handle::Handle::refresh_clash(),
+            Ok(false) => {}
+            Err(error) => logging!(
+                warn,
+                Type::Core,
+                "G Verge reconnect attempt {attempt} failed: {error:#}"
+            ),
+        }
+        RECOVERING.store(false, Ordering::Release);
+    });
+}
+
+async fn recover(attempt: u8) -> anyhow::Result<bool> {
+    // Config lock first, then the update claim: a switch-off queues behind the retry instead of failing as busy.
+    let config_write = Config::lock_config_write().await;
+    // Checked under the lock: the user may have switched G Verge off while this retry waited.
+    if !Config::verge().await.latest_arc().enable_tun_mode.unwrap_or(false) {
+        return Ok(false);
+    }
+    let manager = CoreManager::global();
+    let update = manager.claim_config_update(&config_write)?;
+    logging!(info, Type::Core, "G Verge reconnect attempt {attempt}");
+    let run = RUN_STATE.state();
+    // A reload recreates the tunnel without dropping the core; if that was not enough, a restart replaces it.
+    if attempt == 1 && (run.mode == RunningMode::Service || run.is_admin) {
+        manager.update_config_in_patch(&update).await?;
+    } else {
+        manager.restart_core_during_config_update().await?;
+    }
+    drop(update);
+    drop(config_write);
+    Ok(true)
 }
 
 /// Same conditions the window button used before the check moved here.

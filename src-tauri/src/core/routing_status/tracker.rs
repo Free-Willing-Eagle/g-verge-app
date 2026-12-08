@@ -2,7 +2,10 @@ use std::time::{Duration, Instant};
 
 // Seven checks at 3 s: covers a core restart, a network switch and the tunnel being created at launch.
 pub const PROBLEM_AFTER: Duration = Duration::from_secs(20);
-// The window retries once a minute, three times per outage; after that only a click helps.
+// One automatic retry a minute, three per outage: rides out a core restart without looping on a real fault.
+const RECOVERY_INTERVAL: Duration = Duration::from_secs(60);
+const RECOVERY_ATTEMPTS: u8 = 3;
+// After the last retry had its minute, only a click helps.
 pub const FAILED_AFTER: Duration = Duration::from_secs(20 + 3 * 60);
 // A longer pause between checks means checking was off or the computer slept, so the grace starts again.
 const CHECK_GAP: Duration = Duration::from_secs(15);
@@ -22,6 +25,8 @@ pub struct Tracker {
     last_check: Option<Instant>,
     failing_since: Option<Instant>,
     confirmed: bool,
+    attempts: u8,
+    last_attempt: Option<Instant>,
 }
 
 impl Tracker {
@@ -32,11 +37,11 @@ impl Tracker {
             return RoutingState::Off;
         }
         if self.last_check.is_none_or(|last| now.duration_since(last) > CHECK_GAP) {
-            self.failing_since = None;
+            self.new_outage();
         }
         self.last_check = Some(now);
         if working {
-            self.failing_since = None;
+            self.new_outage();
             self.confirmed = true;
             return RoutingState::On;
         }
@@ -55,6 +60,29 @@ impl Tracker {
         } else {
             RoutingState::Problem
         }
+    }
+
+    /// The attempt number when the state `observe` just returned calls for a retry now. A missing service is
+    /// already `Failed`: installing it asks for a password, so only a click may start that.
+    pub fn take_recovery(&mut self, now: Instant, state: RoutingState) -> Option<u8> {
+        if state != RoutingState::Problem || self.attempts >= RECOVERY_ATTEMPTS {
+            return None;
+        }
+        if self
+            .last_attempt
+            .is_some_and(|last| now.duration_since(last) < RECOVERY_INTERVAL)
+        {
+            return None;
+        }
+        self.attempts += 1;
+        self.last_attempt = Some(now);
+        Some(self.attempts)
+    }
+
+    const fn new_outage(&mut self) {
+        self.failing_since = None;
+        self.attempts = 0;
+        self.last_attempt = None;
     }
 }
 
@@ -92,5 +120,22 @@ mod tests {
         assert_eq!(run(&[(0, true, false, false), (21, true, false, false)])[1], Checking);
         let without_service: Vec<_> = (0..=7).map(|i| (i * 3, true, false, false)).collect();
         assert_eq!(run(&without_service)[7], Failed);
+    }
+
+    #[test]
+    fn retries_three_times_a_minute_apart_and_again_after_recovery() {
+        let start = Instant::now();
+        let mut tracker = Tracker::default();
+        let mut step = |at: u64, requested: bool, working: bool| {
+            let now = start + Duration::from_secs(at);
+            let state = tracker.observe(now, requested, working, true);
+            tracker.take_recovery(now, state).map(|_| at)
+        };
+        let retries: Vec<_> = (0..=80).filter_map(|i| step(i * 3, true, false)).collect();
+        assert_eq!(retries, [21, 81, 141]);
+        assert_eq!(step(243, true, true), None);
+        let again: Vec<_> = (82..=89).filter_map(|i| step(i * 3, true, false)).collect();
+        assert_eq!(again, [267]);
+        assert_eq!(step(270, false, false), None);
     }
 }

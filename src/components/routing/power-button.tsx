@@ -7,7 +7,7 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material'
-import { useEffect, useEffectEvent, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useState } from 'react'
 import { getBaseConfig } from 'tauri-plugin-mihomo-api'
 
 import { useRoutingStatus } from '@/hooks/use-routing-status'
@@ -32,17 +32,11 @@ const colors: Record<RoutingState, string> = {
   failed: '#c62828',
 }
 
-// One automatic retry a minute, three per outage: rides out a core restart without looping on a real fault.
-// FAILED_AFTER in src-tauri/src/core/routing_status/tracker.rs turns the state red once these run out.
-const RECOVERY_INTERVAL_MS = 60_000
-const RECOVERY_ATTEMPTS = 3
-
-type Action = 'on' | 'off' | 'recover' | 'dns'
+type Action = 'on' | 'off' | 'dns'
 
 const actionLabels: Record<Action, string> = {
   on: 'Включаю…',
   off: 'Выключаю…',
-  recover: 'Восстанавливаю подключение…',
   dns: 'Исправляю DNS…',
 }
 
@@ -79,13 +73,11 @@ async function ensurePrivilegedCore() {
 }
 
 export function PowerButton({ compact }: { compact: boolean }) {
-  const { verge, patchVerge } = useVerge()
+  const { patchVerge } = useVerge()
   const { save, dirty, data } = useRoutingWorkspace()
   const status = useRoutingStatus()
   const [action, setAction] = useState<Action | null>(null)
   const [error, setError] = useState('')
-  const recoveryRef = useRef({ attempts: 0, lastAt: 0 })
-  const enabled = verge?.enable_tun_mode ?? false
   const busy = action !== null
 
   const turnOn = async () => {
@@ -129,34 +121,6 @@ export function PowerButton({ compact }: { compact: boolean }) {
       setAction(null)
     }
   }
-
-  // The tunnel can drop while the window is closed; bring it back without waiting for a click.
-  const recover = useEffectEvent(async () => {
-    const tries = recoveryRef.current
-    if (busy || dirty || !enabled || tries.attempts >= RECOVERY_ATTEMPTS) return
-    if (Date.now() - tries.lastAt < RECOVERY_INTERVAL_MS) return
-    // Installing the service asks for the password, so only a click may start it.
-    const runtime = await getRuntimeState().catch(() => null)
-    if (!runtime?.tunCapable) return
-    tries.attempts += 1
-    tries.lastAt = Date.now()
-    setAction('recover')
-    try {
-      await turnOn()
-    } catch {
-      // Still orange afterwards: the button keeps offering the manual path.
-    } finally {
-      setAction(null)
-      await revalidateQuery(['personal-routing-status']).catch(() => undefined)
-    }
-  })
-  useEffect(() => {
-    if (status.state === 'on') recoveryRef.current.attempts = 0
-    if (status.state !== 'problem') return
-    void recover()
-    const timer = setInterval(() => void recover(), RECOVERY_INTERVAL_MS)
-    return () => clearInterval(timer)
-  }, [status.state])
 
   // Tailscale gets a new device name after a restart; re-saving rebinds the server exit to it.
   const fixDns = async () => {
