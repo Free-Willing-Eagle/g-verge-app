@@ -89,7 +89,7 @@ impl TrayState {
         (false, Cow::Borrowed(Self::status_icon(routing_status::current().await)))
     }
 
-    /// Colored so the status reads on light and dark menu bars alike; a template icon would lose the color.
+    /// The cowboy itself is colored so the status reads on light and dark menu bars alike; a template icon would lose the color.
     const fn status_icon(state: RoutingState) -> &'static [u8] {
         match state {
             RoutingState::Off => include_bytes!("../../../icons/tray-status-off.png"),
