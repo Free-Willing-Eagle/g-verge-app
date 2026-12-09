@@ -17,6 +17,16 @@ export type Connection = {
   bindInterface?: string
 }
 
+export type Site = { name: string; value: string }
+
+/** Sites that share one connection, so the whole group switches at once. */
+export type SiteList = {
+  id: string
+  name: string
+  target: string
+  sites: Site[]
+}
+
 export type Workspace = {
   version: 1
   defaultTarget: string
@@ -28,6 +38,7 @@ export type Workspace = {
   /** A connection reached through another one, for VPNs blocked on the local network. */
   chains?: Record<string, string>
   russiaDirect?: boolean
+  siteLists?: SiteList[]
 }
 
 export const workspaceKey = 'x-personal-routing'
@@ -266,6 +277,9 @@ export function connectionUsers(
     ...workspace.routes
       .filter((route) => targetSource(route.target) === id)
       .map((route) => route.name),
+    ...(workspace.siteLists ?? [])
+      .filter((list) => targetSource(list.target) === id)
+      .map((list) => `список «${list.name}»`),
     ...Object.entries(workspace.chains ?? {})
       .filter(([, via]) => targetSource(via) === id)
       .map(
@@ -355,7 +369,12 @@ export function compileWorkspace(
       const condition = rule.slice(0, rule.lastIndexOf(`,${target}`))
       if (seen.has(condition)) {
         // Two programs from one folder share its helper rule; the first choice keeps it.
-        if (rule.startsWith('PROCESS-PATH-REGEX,(?i)')) continue
+        // Saving keeps each site in one place; should a repeat slip through, the single site, sorted first, keeps it.
+        if (
+          rule.startsWith('PROCESS-PATH-REGEX,(?i)') ||
+          rule.startsWith('DOMAIN-SUFFIX,')
+        )
+          continue
         throw new Error(
           `Повторяется правило «${route.name}». Первое правило всегда имеет приоритет.`,
         )
@@ -365,11 +384,22 @@ export function compileWorkspace(
     }
   }
   const enabled = workspace.routes.filter((item) => item.enabled)
-  enabled
-    .filter((item) => item.match === 'domain')
-    .sort((a, b) => b.value.length - a.value.length)
-    .forEach(addRoute)
-  // Sites chosen one by one stay above the Russian list; programs come after it.
+  // Single sites and list sites share one order, so a subdomain always stays above its site.
+  const sites: AppRoute[] = [
+    ...enabled.filter((item) => item.match === 'domain'),
+    ...(workspace.siteLists ?? []).flatMap((list) =>
+      list.sites.map((site) => ({
+        id: list.id,
+        name: list.name,
+        match: 'domain' as const,
+        value: site.value,
+        target: list.target,
+        enabled: true,
+      })),
+    ),
+  ]
+  sites.sort((a, b) => b.value.length - a.value.length).forEach(addRoute)
+  // Chosen sites and lists stay above the Russian list; programs come after it.
   if (workspace.russiaDirect) rules.push(...russiaRules)
   enabled.filter((item) => item.match !== 'domain').forEach(addRoute)
   rules.push(`MATCH,${defaultTarget}`)

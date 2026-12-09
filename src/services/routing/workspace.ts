@@ -149,6 +149,7 @@ export async function applyWorkspace(workspace: Workspace) {
             ...workspace.routes
               .filter((route) => route.enabled)
               .map((route) => route.target),
+            ...(workspace.siteLists ?? []).map((list) => list.target),
             ...Object.values(workspace.chains ?? {}),
           ].some((target) => targetSource(target) === id)
           if (used && !tailscale)
@@ -259,6 +260,7 @@ export async function removeConnection(uid: string, workspace: Workspace) {
   const used = [
     workspace.defaultTarget,
     ...workspace.routes.map((route) => route.target),
+    ...(workspace.siteLists ?? []).map((list) => list.target),
   ].some((target) => targetSource(target) === uid)
   if (used)
     throw new Error(

@@ -1,8 +1,15 @@
-import { CloseRounded } from '@mui/icons-material'
+import {
+  CloseRounded,
+  ContentCopyRounded,
+  EditRounded,
+  ExpandMoreRounded,
+  PlaylistAddRounded,
+} from '@mui/icons-material'
 import {
   Alert,
   Box,
   Button,
+  Chip,
   CircularProgress,
   Divider,
   FormControlLabel,
@@ -19,13 +26,22 @@ import { useNavigate } from 'react-router'
 import { BasePage } from '@/components/base'
 import { RouteChoice } from '@/components/routing/route-choice'
 import { SaveChoiceButton } from '@/components/routing/save-choice-button'
+import { SiteListDialog } from '@/components/routing/site-list-dialog'
 import { useRoutingWorkspace } from '@/hooks/use-routing-workspace'
 import { useVerge } from '@/hooks/use-verge'
 import {
   type AppRoute,
   isSubdomain,
+  type SiteList,
   siteAddress,
 } from '@/services/routing/model'
+import {
+  readPastedSites,
+  saveSingleSite,
+  saveSiteList,
+  siteOwner,
+  sitesCount,
+} from '@/services/routing/site-lists'
 
 const readAddress = (input: string) => {
   try {
@@ -52,6 +68,13 @@ export default function PersonalSitesPage() {
   const [site, setSite] = useState('')
   const [siteTarget, setSiteTarget] = useState('DIRECT')
   const [invalid, setInvalid] = useState(false)
+  const [dialog, setDialog] = useState<{
+    list: SiteList | null
+    text?: string
+    target?: string
+  } | null>(null)
+  const [expanded, setExpanded] = useState<string[]>([])
+  const [copied, setCopied] = useState('')
   if (isPending || !draft || !data)
     return (
       <BasePage title="Интернет для сайтов">
@@ -66,8 +89,17 @@ export default function PersonalSitesPage() {
     )
   const sources = data.sources
   const sites = draft.routes.filter((route) => route.match === 'domain')
+  const lists = [...(draft.siteLists ?? [])].sort((a, b) =>
+    a.name.localeCompare(b.name, 'ru'),
+  )
+  const chosen = [
+    ...sites.map((route) => ({ ...route, list: '' })),
+    ...lists.flatMap((list) =>
+      list.sites.map((site) => ({ ...site, list: list.name })),
+    ),
+  ]
   const parentOf = (route: AppRoute) =>
-    sites
+    chosen
       .filter((item) => isSubdomain(route.value, item.value))
       .sort((a, b) => b.value.length - a.value.length)[0]
   const rootOf = (route: AppRoute) =>
@@ -82,40 +114,52 @@ export default function PersonalSitesPage() {
       (path(a) < path(b) ? -1 : 1),
   )
   const typed = readAddress(site)
+  const typedOwner = typed && siteOwner(draft, typed.value)
+  // Several addresses typed into the one-site field become a list.
+  const several = /[\s,;]/.test(site.trim())
+    ? readPastedSites(site).sites.length
+    : 0
   const addSite = (event: React.FormEvent) => {
     event.preventDefault()
+    if (several > 1) {
+      setDialog({ list: null, text: site, target: siteTarget })
+      setSite('')
+      return
+    }
     if (!typed) {
       setInvalid(true)
       return
     }
-    const existing = sites.find((route) => route.value === typed.value)
-    change({
-      routes: existing
-        ? draft.routes.map((route) =>
-            route.id === existing.id ? { ...route, target: siteTarget } : route,
-          )
-        : [
-            ...draft.routes,
-            {
-              id: crypto.randomUUID(),
-              name: typed.name,
-              match: 'domain',
-              value: typed.value,
-              target: siteTarget,
-              enabled: true,
-            },
-          ],
-    })
+    change(saveSingleSite(draft, typed, siteTarget))
     setSite('')
     setInvalid(false)
   }
+  const changeList = (id: string, patch: Partial<SiteList>) =>
+    change({
+      siteLists: draft.siteLists?.map((list) =>
+        list.id === id ? { ...list, ...patch } : list,
+      ),
+    })
+  const toggle = (id: string) =>
+    setExpanded((open) =>
+      open.includes(id) ? open.filter((item) => item !== id) : [...open, id],
+    )
+  const copy = (list: SiteList) =>
+    navigator.clipboard
+      .writeText(list.sites.map((item) => item.name).join('\n'))
+      .then(() => {
+        setCopied(list.id)
+        setTimeout(() => setCopied(''), 2000)
+      })
+      .catch(() => undefined)
   return (
     <BasePage title="Интернет для сайтов" header={<SaveChoiceButton />}>
       <Stack spacing={3} inert={busy} sx={{ maxWidth: 960, mx: 'auto', pb: 4 }}>
         <Box>
           <Typography>
             Выбери, как открывается сайт. Выбор действует в любом браузере и
-            программе и важнее выбора для программы.
+            программе и важнее выбора для программы. Сайты с одним подключением
+            можно собрать в список и менять подключение всем сразу.
           </Typography>
           <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
             {dirty
@@ -152,13 +196,17 @@ export default function PersonalSitesPage() {
             }}
             error={invalid}
             helperText={
-              invalid
-                ? 'Нужен полный адрес, например google.com.'
-                : !typed
-                  ? ' '
-                  : sites.some((route) => route.value === typed.value)
-                    ? `${typed.name} уже в списке, выбор для него изменится`
-                    : `${typed.name} и все его поддомены`
+              several > 1
+                ? `Здесь ${sitesCount(several)}. «Добавить» соберет их в список.`
+                : invalid
+                  ? 'Нужен полный адрес, например google.com.'
+                  : !typed
+                    ? ' '
+                    : !typedOwner
+                      ? `${typed.name} и все его поддомены`
+                      : 'single' in typedOwner
+                        ? `${typed.name} уже добавлен, выбор для него изменится`
+                        : `${typed.name} сейчас в списке «${typedOwner.list.name}», станет отдельным сайтом`
             }
             sx={{ flex: '1 1 260px' }}
           />
@@ -174,9 +222,154 @@ export default function PersonalSitesPage() {
           <Button type="submit" variant="outlined" sx={{ height: 40 }}>
             Добавить
           </Button>
+          <Button
+            startIcon={<PlaylistAddRounded />}
+            onClick={() => setDialog({ list: null, target: siteTarget })}
+            sx={{ height: 40 }}
+          >
+            Создать список
+          </Button>
         </Box>
+        {lists.length > 0 && (
+          <Box component="section">
+            {listed.length > 0 && (
+              <Typography variant="subtitle2" color="text.secondary">
+                Списки
+              </Typography>
+            )}
+            {lists.map((list) => {
+              const open = expanded.includes(list.id)
+              return (
+                <Box
+                  key={list.id}
+                  sx={{ py: 1.5, borderBottom: 1, borderColor: 'divider' }}
+                >
+                  <Box
+                    sx={{
+                      display: 'flex',
+                      flexWrap: 'wrap',
+                      gap: 2,
+                      alignItems: 'center',
+                    }}
+                  >
+                    <Box
+                      onClick={() => toggle(list.id)}
+                      sx={{
+                        flex: '1 1 160px',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 1,
+                        cursor: 'pointer',
+                        minWidth: 0,
+                      }}
+                    >
+                      <IconButton
+                        size="small"
+                        aria-label={
+                          open
+                            ? `Свернуть список ${list.name}`
+                            : `Показать сайты списка ${list.name}`
+                        }
+                        aria-expanded={open}
+                        sx={{
+                          ml: -1,
+                          transform: open ? 'rotate(180deg)' : 'none',
+                          transition: 'transform 150ms',
+                        }}
+                      >
+                        <ExpandMoreRounded />
+                      </IconButton>
+                      <Box sx={{ minWidth: 0 }}>
+                        <Typography
+                          sx={{ fontWeight: 600, overflowWrap: 'anywhere' }}
+                        >
+                          {list.name}
+                        </Typography>
+                        <Typography variant="caption" color="text.secondary">
+                          {list.sites.length
+                            ? `Список, ${sitesCount(list.sites.length)}`
+                            : 'Список пуст'}
+                        </Typography>
+                      </Box>
+                    </Box>
+                    <Box
+                      sx={{
+                        display: 'flex',
+                        gap: 1,
+                        alignItems: 'center',
+                        ml: 'auto',
+                      }}
+                    >
+                      <Box sx={{ width: 260 }}>
+                        <RouteChoice
+                          label={`Как открывать список ${list.name}`}
+                          allowBlock
+                          value={list.target}
+                          sources={sources}
+                          onChange={(target) => changeList(list.id, { target })}
+                        />
+                      </Box>
+                      <Tooltip title="Изменить список">
+                        <IconButton
+                          aria-label={`Изменить список ${list.name}`}
+                          onClick={() => setDialog({ list })}
+                        >
+                          <EditRounded />
+                        </IconButton>
+                      </Tooltip>
+                    </Box>
+                  </Box>
+                  {open && (
+                    <Box sx={{ pl: { sm: 4 }, pt: 1.5 }}>
+                      {list.sites.length === 0 ? (
+                        <Typography variant="body2" color="text.secondary">
+                          В списке нет сайтов. Добавь их через «Изменить
+                          список».
+                        </Typography>
+                      ) : (
+                        <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
+                          {list.sites.map((item) => (
+                            <Chip
+                              key={item.value}
+                              size="small"
+                              label={item.name}
+                              onDelete={() =>
+                                changeList(list.id, {
+                                  sites: list.sites.filter(
+                                    (other) => other.value !== item.value,
+                                  ),
+                                })
+                              }
+                            />
+                          ))}
+                        </Box>
+                      )}
+                      {list.sites.length > 0 && (
+                        <Button
+                          size="small"
+                          startIcon={<ContentCopyRounded />}
+                          onClick={() => void copy(list)}
+                          sx={{ mt: 1 }}
+                        >
+                          {copied === list.id
+                            ? 'Адреса скопированы'
+                            : 'Скопировать адреса'}
+                        </Button>
+                      )}
+                    </Box>
+                  )}
+                </Box>
+              )
+            })}
+          </Box>
+        )}
         <Box component="section">
-          {listed.length === 0 && (
+          {lists.length > 0 && listed.length > 0 && (
+            <Typography variant="subtitle2" color="text.secondary">
+              Отдельные сайты
+            </Typography>
+          )}
+          {listed.length === 0 && lists.length === 0 && (
             <Typography color="text.secondary" sx={{ py: 2 }}>
               Пока сайты открываются так же, как программа, в которой их
               открыли.
@@ -193,7 +386,7 @@ export default function PersonalSitesPage() {
                   gap: 2,
                   alignItems: 'center',
                   py: 1.5,
-                  pl: parent ? { sm: 3 } : 0,
+                  pl: parent && !parent.list ? { sm: 3 } : 0,
                   borderBottom: 1,
                   borderColor: 'divider',
                 }}
@@ -207,6 +400,7 @@ export default function PersonalSitesPage() {
                   {parent && (
                     <Typography variant="caption" color="text.secondary">
                       Важнее выбора для {parent.name}
+                      {parent.list && ` из списка «${parent.list}»`}
                     </Typography>
                   )}
                 </Box>
@@ -283,6 +477,32 @@ export default function PersonalSitesPage() {
           </Typography>
         </Box>
       </Stack>
+      {dialog && (
+        <SiteListDialog
+          list={dialog.list}
+          initialText={dialog.text}
+          initialTarget={dialog.target}
+          workspace={draft}
+          sources={sources}
+          onClose={() => setDialog(null)}
+          onSave={(list) => {
+            change(saveSiteList(draft, list))
+            setDialog(null)
+          }}
+          onDelete={
+            dialog.list
+              ? () => {
+                  change({
+                    siteLists: draft.siteLists?.filter(
+                      (item) => item.id !== dialog.list!.id,
+                    ),
+                  })
+                  setDialog(null)
+                }
+              : undefined
+          }
+        />
+      )}
     </BasePage>
   )
 }

@@ -115,7 +115,13 @@ export default function PersonalConnectionsPage() {
         if (!newLink.trim()) {
           setMessage(`Название изменено на «${name.trim()}».`)
         } else {
-          const lost = (draft?.routes ?? [])
+          const lost = [
+            ...(draft?.routes ?? []),
+            ...(draft?.siteLists ?? []).map((list) => ({
+              ...list,
+              name: `список «${list.name}»`,
+            })),
+          ]
             .filter(
               (route) =>
                 route.target.startsWith(

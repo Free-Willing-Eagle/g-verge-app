@@ -114,6 +114,23 @@ mockIPC((command, args) => {
             preserveTailscale: true,
             sourceIds: ['main', 'spare', 'blocked', 'cleared'],
             chains: { blocked: 'connection-main' },
+            siteLists: [
+              {
+                id: 'demo-list-work',
+                name: 'Работа',
+                target:
+                  'connection-main/node/' +
+                  encodeURIComponent('Германия · Берлин'),
+                sites: [
+                  'notion.so',
+                  'figma.com',
+                  'slack.com',
+                  'linear.app',
+                  'github.com',
+                  'docs.google.com',
+                ].map((value) => ({ name: value, value })),
+              },
+            ],
             routes: [
               {
                 id: 'demo-claude',
