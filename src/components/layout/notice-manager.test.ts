@@ -60,7 +60,8 @@ it.each([
     expect(html).toContain('Close the related app or stop the leftover process')
     expect(html).toContain(detail)
     if (operation === 'sidecar') {
-      expect(html).toContain('service-core-permissions')
+      expect(html).toContain('could not confirm that the core files')
+      expect(html).not.toContain('clash-verge-rev')
       expect(html).toContain('PID 123')
     }
   },

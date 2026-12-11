@@ -1,5 +1,6 @@
 //! Whether G Verge routes traffic, checked in the background so the tray stays right while the window is closed.
 
+mod power;
 mod tracker;
 
 use std::sync::LazyLock;
@@ -9,24 +10,30 @@ use std::time::{Duration, Instant};
 use clash_verge_logging::logging_error;
 use parking_lot::Mutex;
 
+pub use power::{NOT_SET_UP, set_enabled, switching};
 pub use tracker::RoutingState;
 use tracker::Tracker;
 
 use crate::config::Config;
 use crate::core::handle::{self, Handle};
 use crate::core::manager::{CoreManager, RunningMode};
+use crate::core::notification::FrontendEvent;
 use crate::core::runstate::RUN_STATE;
 use crate::core::tray::Tray;
 use crate::process::AsyncHandler;
 use crate::{Type, logging};
 
 const CHECK_INTERVAL: Duration = Duration::from_secs(3);
+// Any attempt after the first restarts the core instead of reloading the config.
+const RESTART_ATTEMPT: u8 = 2;
 // Must match `workspaceDescription` in src/services/routing/model.ts.
 const WORKSPACE_DESCRIPTION: &str = "personal-routing-workspace-v1";
 
 static TRACKER: LazyLock<Mutex<Tracker>> = LazyLock::new(Default::default);
 static STATE: Mutex<RoutingState> = Mutex::new(RoutingState::Off);
 static RECOVERING: AtomicBool = AtomicBool::new(false);
+// What the tray and the window were last told, so both change in the same step.
+static SHOWN: Mutex<Option<RoutingState>> = Mutex::new(None);
 
 pub fn start() {
     AsyncHandler::spawn(|| async {
@@ -76,13 +83,39 @@ async fn check() {
     if let Some(attempt) = attempt {
         start_recovery(attempt);
     }
-    let changed = std::mem::replace(&mut *STATE.lock(), state) != state;
-    if changed {
+    if std::mem::replace(&mut *STATE.lock(), state) != state {
         logging!(info, Type::Tray, "G Verge status: {state:?}");
-        let verge = Config::verge().await.latest_arc();
-        logging_error!(Type::Tray, Tray::global().update_icon(&verge).await);
-        logging_error!(Type::Tray, Tray::global().update_tooltip().await);
     }
+    // The shown state also follows a switch made outside this check, so it is compared rather than the tracker's.
+    let shown = Some(current().await);
+    let changed = *SHOWN.lock() != shown;
+    if changed {
+        publish().await;
+    }
+}
+
+/// The one place the tray icon, its menu and the window learn the state, so they never disagree.
+pub async fn publish() {
+    let state = current().await;
+    let tray = Tray::global();
+    let verge = Config::verge().await.latest_arc();
+    logging_error!(Type::Tray, tray.update_icon(&verge).await);
+    logging_error!(Type::Tray, tray.update_tooltip().await);
+    logging_error!(Type::Tray, tray.update_menu().await);
+    let changed = SHOWN.lock().replace(state) != Some(state);
+    if changed {
+        Handle::send_event(FrontendEvent::RoutingStatusChanged { state });
+    }
+}
+
+/// The tray's «Переподключить»: restarts the core like the last automatic retry. Without the service a restart
+/// cannot help, so it switches on again the way the window button does, which asks to install the service.
+pub async fn reconnect() -> Result<(), String> {
+    if !RUN_STATE.state().tun_capable() {
+        return set_enabled(true).await;
+    }
+    start_recovery(RESTART_ATTEMPT);
+    Ok(())
 }
 
 /// Runs here rather than in the window, which is usually closed or not even created.
@@ -126,8 +159,8 @@ async fn recover(attempt: u8) -> anyhow::Result<bool> {
     Ok(true)
 }
 
-/// Same conditions the window button used before the check moved here.
-async fn is_working() -> bool {
+/// The owner saved a choice at least once, so switching on has a G Verge config to run.
+async fn is_set_up() -> bool {
     let managed = {
         let profiles = Config::profiles().await;
         let profiles = profiles.data_arc();
@@ -142,10 +175,14 @@ async fn is_working() -> bool {
             .and_then(|item| item.uid.as_ref())
             .is_some_and(|uid| profiles.current.as_ref() == Some(uid))
     };
-    let rule_mode = Config::clash().await.data_arc().get_mode().as_deref() == Some("rule");
+    managed && Config::clash().await.data_arc().get_mode().as_deref() == Some("rule")
+}
+
+/// Same conditions the window button used before the check moved here.
+async fn is_working() -> bool {
     let run = RUN_STATE.state();
     let privileged = run.mode == RunningMode::Service || run.is_admin;
-    if !(managed && rule_mode && privileged) {
+    if !(privileged && is_set_up().await) {
         return false;
     }
     // The core reports TUN as enabled only after the system created the tunnel.

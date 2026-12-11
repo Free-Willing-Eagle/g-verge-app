@@ -13,6 +13,8 @@ pub enum NoticeStatus {
     #[serde(rename = "import_sub_url::error")]
     ImportSubUrlError,
     #[serde(rename = "set_config::error")]
+    // Nothing sends it since the tray lost «restart core»; kept so the frontend contract stays as it is.
+    #[allow(dead_code)]
     SetConfigError,
     #[serde(rename = "core_start::error")]
     CoreStartError,

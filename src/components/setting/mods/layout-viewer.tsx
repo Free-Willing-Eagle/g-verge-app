@@ -223,7 +223,10 @@ export const LayoutViewer = forwardRef<DialogRef>((_, ref) => {
             onChange={(value) => onChangeData({ notice_position: value })}
             onGuard={(value) => patchVerge({ notice_position: value })}
           >
-            <Select size="small" sx={{ width: 180, '> div': { py: '7.5px' } }}>
+            <Select
+              size="small"
+              sx={{ minWidth: 180, '> div': { py: '7.5px' } }}
+            >
               <MenuItem value="top-right">
                 {t(
                   'settings.components.verge.layout.options.toastPosition.topRight',
@@ -315,7 +318,7 @@ export const LayoutViewer = forwardRef<DialogRef>((_, ref) => {
               autoCorrect="off"
               autoCapitalize="off"
               spellCheck={false}
-              sx={{ width: 120 }}
+              sx={{ width: 230 }}
               disabled={!(verge?.enable_hover_jump_navigator ?? true)}
               slotProps={{
                 input: {
@@ -346,7 +349,10 @@ export const LayoutViewer = forwardRef<DialogRef>((_, ref) => {
             onChange={(value) => onChangeData({ menu_icon: value })}
             onGuard={(value) => patchVerge({ menu_icon: value })}
           >
-            <Select size="small" sx={{ width: 140, '> div': { py: '7.5px' } }}>
+            <Select
+              size="small"
+              sx={{ minWidth: 140, '> div': { py: '7.5px' } }}
+            >
               <MenuItem value="monochrome">
                 {t('settings.components.verge.layout.options.icon.monochrome')}
               </MenuItem>
@@ -392,7 +398,7 @@ export const LayoutViewer = forwardRef<DialogRef>((_, ref) => {
             >
               <Select
                 size="small"
-                sx={{ width: 140, '> div': { py: '7.5px' } }}
+                sx={{ minWidth: 140, '> div': { py: '7.5px' } }}
               >
                 <MenuItem value="monochrome">
                   {t(
@@ -462,7 +468,10 @@ export const LayoutViewer = forwardRef<DialogRef>((_, ref) => {
               patchVerge({ tray_proxy_groups_display_mode: value })
             }
           >
-            <Select size="small" sx={{ width: 140, '> div': { py: '7.5px' } }}>
+            <Select
+              size="small"
+              sx={{ minWidth: 140, '> div': { py: '7.5px' } }}
+            >
               <MenuItem value="default">
                 {t(
                   'settings.components.verge.layout.options.proxyGroupsDisplayMode.default',

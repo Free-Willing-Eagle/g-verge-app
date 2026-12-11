@@ -5,6 +5,7 @@ import {
   Divider,
   FormControlLabel,
   LinearProgress,
+  Link,
   Stack,
   Switch,
   Typography,
@@ -17,6 +18,7 @@ import { useRoutingWorkspace } from '@/hooks/use-routing-workspace'
 import { useVerge } from '@/hooks/use-verge'
 import { installUpdate, restartApp } from '@/services/cmds'
 import { deviceOs, isWindows } from '@/services/routing/platform'
+import { openExternalUrl } from '@/utils/open-external-url'
 import { version } from '@root/package.json'
 
 function AppUpdate() {
@@ -198,6 +200,21 @@ export default function PersonalPreferencesPage() {
             VPN».
           </Alert>
         )}
+        <Typography variant="caption" color="text.secondary">
+          Основано на{' '}
+          <Link
+            component="button"
+            variant="caption"
+            onClick={() =>
+              void openExternalUrl(
+                'https://github.com/clash-verge-rev/clash-verge-rev',
+              ).catch(() => undefined)
+            }
+          >
+            Clash Verge Rev
+          </Link>
+          , лицензия GPL-3.0
+        </Typography>
       </Stack>
     </BasePage>
   )

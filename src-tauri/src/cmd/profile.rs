@@ -422,13 +422,6 @@ pub async fn patch_profiles_config(profiles: ProfileSelection) -> CmdResult<Vali
         .map_err(|error| coded_error("PROFILE_SWITCH_FAILED", error))
 }
 
-pub async fn patch_profiles_config_by_profile_index(profile_index: String) -> CmdResult<ValidationOutcome> {
-    let profiles = ProfileSelection {
-        current: Some(profile_index),
-    };
-    patch_profiles_config(profiles).await
-}
-
 #[tauri::command]
 #[specta::specta]
 pub async fn patch_profile(index: std::string::String, profile: ProfilePatch) -> CmdResult {

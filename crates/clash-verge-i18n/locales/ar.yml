@@ -12,10 +12,10 @@ notifications:
     'off': System proxy has been disabled.
   systemProxyFailed:
     title: وكيل النظام
-    body: تعذّر ضبط وكيل النظام. افتح Clash Verge لمعرفة السبب.
+    body: تعذّر ضبط وكيل النظام. افتح G Verge لمعرفة السبب.
   systemProxyGuardStopped:
     title: حارس وكيل النظام
-    body: توقف بعد عدة إخفاقات متتالية. افتح Clash Verge لمعرفة السبب.
+    body: توقف بعد عدة إخفاقات متتالية. افتح G Verge لمعرفة السبب.
   tunModeToggled:
     title: وضع TUN
     'on': TUN mode has been enabled.
@@ -28,15 +28,15 @@ notifications:
     body: تمت إعادة تفعيل الملف التعريفي.
   appQuit:
     title: على وشك الخروج
-    body: Clash Verge على وشك الخروج.
+    body: G Verge على وشك الخروج.
   updateReady:
-    title: Clash Verge Update
+    title: G Verge Update
     body: A new version (v{version}) has been downloaded and is ready to install.
     installNow: Install Now
     later: Later
 service:
-  adminInstallPrompt: يتطلب تثبيت خدمة Clash Verge صلاحيات المسؤول.
-  adminUninstallPrompt: يتطلب إلغاء تثبيت خدمة Clash Verge صلاحيات المسؤول.
+  adminInstallPrompt: يتطلب تثبيت خدمة G Verge صلاحيات المسؤول.
+  adminUninstallPrompt: يتطلب إلغاء تثبيت خدمة G Verge صلاحيات المسؤول.
 core:
   alreadyRunning: 'تعذّر بدء النواة: توجد عملية نواة قيد التشغيل بالفعل. أغلق التطبيق المعني أو أنهِ العملية المتبقية، ثم أعد المحاولة. إذا استمرت المشكلة، فأعد تشغيل الكمبيوتر.'
 launchGuard:
@@ -59,34 +59,3 @@ launchGuard:
   cancel: إلغاء
   move: نقل
   ok: موافق
-tray:
-  dashboard: لوحة التحكم
-  ruleMode: وضع القواعد
-  globalMode: الوضع العام
-  directMode: الوضع المباشر
-  outboundModes: أوضاع الخروج
-  rule: قاعدة
-  direct: مباشر
-  global: عام
-  profiles: الملفات التعريفية
-  proxies: وكلاء
-  systemProxy: وكيل النظام
-  tunMode: وضع TUN
-  closeAllConnections: إغلاق كل الاتصالات
-  lightweightMode: الوضع الخفيف
-  copyEnv: نسخ متغيرات البيئة
-  confDir: دليل الإعدادات
-  coreDir: دليل النواة
-  logsDir: دليل السجلات
-  openDir: فتح الدليل
-  appLog: سجل التطبيق
-  coreLog: سجل النواة
-  restartClash: إعادة تشغيل نواة Clash
-  restartApp: إعادة تشغيل التطبيق
-  vergeVersion: إصدار Verge
-  more: المزيد
-  exit: خروج
-  tooltip:
-    systemProxy: وكيل النظام
-    tun: TUN
-    profile: ملف تعريفي

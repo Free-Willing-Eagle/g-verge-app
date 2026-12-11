@@ -91,6 +91,8 @@ export const createEventBus = (deps: BusHandlerDeps) => {
       if (payload.mode !== 'NotRunning') forgetShownStartupError()
     },
     'verge://pending-failures-changed': () => deps.readPendingFailures(),
+    'verge://routing-status-changed': () =>
+      deps.revalidateKeys(['routing-status']),
     [TEST_ALL_EVENT]: () => deps.dispatch({ type: 'testAll/requested' }),
   }
 
@@ -109,6 +111,7 @@ export const createEventBus = (deps: BusHandlerDeps) => {
   }
 
   const onWindowFocus = () => {
+    deps.revalidateKeys(['routing-status'])
     deps.handleNotice(['core_start::error', ''])
   }
 

@@ -1,58 +1,13 @@
 use crate::core::notify::NoticeStatus;
 use crate::core::notify::{Refresh, announce};
 use crate::{
-    cmd,
     config::{Config, PrfItem, PrfOption, profiles::profiles_update_item_safe},
-    core::{CoreManager, handle, tray, validate::ValidationOutcome},
+    core::{CoreManager, handle, validate::ValidationOutcome},
     utils::help::{mask_err, mask_url},
 };
 use anyhow::{Result, bail};
 use clash_verge_logging::{Type, logging};
 use smartstring::alias::String;
-
-/// Toggle proxy profile
-pub async fn toggle_proxy_profile(profile_index: String) {
-    if let Err(err) = cmd::patch_profiles_config_by_profile_index(profile_index.clone()).await {
-        logging!(
-            error,
-            Type::Config,
-            "toggle proxy profile {profile_index} failed: {err}"
-        );
-    }
-}
-
-/// Tell the profile which node this group is on now.
-///
-/// The core is already switched by the time this runs, so failing to record is not a reason to
-/// report the switch as failed — but it is worth a log line, because what the profile holds is
-/// what gets re-applied the next time a core starts.
-async fn record_switched_node(group_name: &str, proxy_name: &str) {
-    if let Err(error) = crate::config::profiles::record_selected_node(group_name, proxy_name).await {
-        logging!(
-            warn,
-            Type::Config,
-            "切换代理成功但未能记录到配置: {} -> {}, 错误: {error:#}",
-            group_name,
-            proxy_name
-        );
-    }
-}
-
-pub async fn switch_proxy_node(group_name: &str, proxy_name: &str) {
-    match handle::Handle::mihomo()
-        .select_node_for_group(group_name, proxy_name)
-        .await
-    {
-        Ok(_) => {
-            record_switched_node(group_name, proxy_name).await;
-            announce(Refresh::Proxies);
-            let _ = tray::Tray::global().update_menu().await;
-        }
-        Err(err) => {
-            logging!(error, Type::Tray, "切换代理失败: {err:?}");
-        }
-    }
-}
 
 async fn should_update_profile(uid: &String, ignore_auto_update: bool) -> Result<Option<(String, Option<PrfOption>)>> {
     let profiles = Config::profiles().await;

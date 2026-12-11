@@ -130,13 +130,14 @@ export default function PersonalRemotePage() {
           </Typography>
           <Typography sx={{ mt: 1, maxWidth: '70ch' }}>
             Выбранные программы выходят в интернет с адреса твоего сервера.
-            Связь с сервером идет по Tailscale, поэтому Tailscale на Mac должен
-            быть подключен.
+            Сначала G Verge подключается к нему через Tailscale, а без Tailscale
+            через интернет. Способ подключения меняется в «Мои VPN».
           </Typography>
-          {tailscale === null && (
+          {tailscale === null && servers.some((server) => !server.internet) && (
             <Alert severity="warning" sx={{ mt: 2 }}>
               Tailscale на Mac сейчас не подключен. Программы, выбранные для
-              сервера, не смогут выйти в интернет.
+              сервера, не смогут выйти в интернет, пока G Verge не получит
+              данные входа через Tailscale.
             </Alert>
           )}
           {serverError && (

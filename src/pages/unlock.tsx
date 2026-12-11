@@ -2,6 +2,7 @@ import {
   AccessTimeOutlined,
   CancelOutlined,
   CheckCircleOutlined,
+  ErrorOutlineRounded,
   HelpOutlined,
   PendingOutlined,
   RefreshRounded,
@@ -32,6 +33,8 @@ import {
   type UnlockItem,
 } from '@/services/cmds'
 import { showNotice } from '@/services/notice-service'
+import { isWindows } from '@/services/routing/platform'
+import type { TranslationKey } from '@/types/generated/i18n-keys'
 
 const UNLOCK_RESULTS_STORAGE_KEY = 'clash_verge_unlock_results'
 
@@ -125,14 +128,13 @@ const UnlockPage = () => {
         )
         const mergedItems = defaultItems.map((item) => {
           const matchedItem = existingMap.get(normalizeUnlockName(item.name))
-          return matchedItem ? { ...matchedItem, name: item.name } : item
+          return matchedItem
+            ? { ...matchedItem, name: item.name, group: item.group }
+            : item
         })
 
-        const sortedItems = mergedItems.sort((a, b) =>
-          a.name.localeCompare(b.name),
-        )
-        unlockItemsRef.current = sortedItems
-        setUnlockItems(sortedItems)
+        unlockItemsRef.current = mergedItems
+        setUnlockItems(mergedItems)
       } catch (err: any) {
         console.error('Failed to get unlock items:', err)
       }
@@ -154,11 +156,14 @@ const UnlockPage = () => {
       setIsCheckingAll(true)
       setLoadingItems(unlockItems.map((item) => item.name))
       const result = await checkMediaUnlock(onComplete)
-      const sortedItems = result.sort((a, b) => a.name.localeCompare(b.name))
+      const byName = new Map(result.map((item) => [item.name, item]))
+      const orderedItems = unlockItemsRef.current.map(
+        (item) => byName.get(item.name) ?? item,
+      )
 
-      unlockItemsRef.current = sortedItems
-      setUnlockItems(sortedItems)
-      saveResultsToStorage(sortedItems)
+      unlockItemsRef.current = orderedItems
+      setUnlockItems(orderedItems)
+      saveResultsToStorage(orderedItems)
     } catch (err: any) {
       showNotice.error('tests.unlock.page.messages.detectionTimeout', err)
       console.error('Failed to check media unlock:', err)
@@ -215,6 +220,7 @@ const UnlockPage = () => {
     if (status === 'Pending') return <PendingOutlined />
     if (status === 'Yes') return <CheckCircleOutlined />
     if (status === 'No') return <CancelOutlined />
+    if (status.startsWith('Failed')) return <ErrorOutlineRounded />
     if (status === 'Soon') return <AccessTimeOutlined />
     return <HelpOutlined />
   }
@@ -231,6 +237,22 @@ const UnlockPage = () => {
   }
 
   const isDark = theme.palette.mode === 'dark'
+
+  const groups: { key: string; items: UnlockItem[] }[] = []
+  for (const item of unlockItems) {
+    const key = item.group ?? ''
+    const last = groups.at(-1)
+    if (last?.key === key) last.items.push(item)
+    else groups.push({ key, items: [item] })
+  }
+
+  const reasonText = (reason: string) => {
+    const [code, value] = reason.split(':')
+    return t(`tests.unlock.page.reasons.${code}` as TranslationKey, {
+      code: value,
+      defaultValue: reason,
+    })
+  }
 
   return (
     <BasePage
@@ -273,133 +295,196 @@ const UnlockPage = () => {
           <BaseEmpty textKey="tests.unlock.page.empty" />
         </Box>
       ) : (
-        <Grid container spacing={1.5} columns={{ xs: 1, sm: 2, md: 3 }}>
-          {unlockItems.map((item) => (
-            <Grid size={1} key={item.name}>
-              <Card
-                variant="outlined"
-                sx={{
-                  height: '100%',
-                  borderRadius: 2,
-                  borderLeft: `4px solid ${getStatusBorderColor(item.status)}`,
-                  backgroundColor: isDark ? '#282a36' : '#ffffff',
-                  position: 'relative',
-                  overflow: 'hidden',
-                  '&:hover': {
-                    backgroundColor: isDark
-                      ? alpha(theme.palette.primary.dark, 0.05)
-                      : alpha(theme.palette.primary.light, 0.05),
-                  },
-                  display: 'flex',
-                  flexDirection: 'column',
-                }}
+        <>
+          <Typography
+            variant="body2"
+            color="text.secondary"
+            sx={{ px: 0.5, pb: 1 }}
+          >
+            {t('tests.unlock.page.hint')}
+          </Typography>
+          {groups.map((group) => (
+            <Box key={group.key} sx={{ mb: 2.5 }}>
+              <Typography
+                variant="subtitle2"
+                component="h2"
+                sx={{ fontWeight: 700, px: 0.5, pb: 1 }}
               >
-                <Box sx={{ p: 1.3, flex: 1 }}>
-                  <Box
-                    sx={{
-                      display: 'flex',
-                      justifyContent: 'space-between',
-                      alignItems: 'center',
-                    }}
-                  >
-                    <Typography
-                      variant="subtitle1"
+                {t(`tests.unlock.page.groups.${group.key}` as TranslationKey, {
+                  defaultValue: group.key,
+                })}
+              </Typography>
+              <Grid
+                container
+                spacing={1.5}
+                columns={{ xs: 1, sm: 2, lg: 3, xl: 4 }}
+              >
+                {group.items.map((item) => (
+                  <Grid size={1} key={item.name}>
+                    <Card
+                      variant="outlined"
                       sx={{
-                        fontWeight: 600,
-                        fontSize: '1rem',
-                        color: 'text.primary',
+                        height: '100%',
+                        borderRadius: 2,
+                        borderLeft: `4px solid ${getStatusBorderColor(item.status)}`,
+                        backgroundColor: isDark ? '#282a36' : '#ffffff',
+                        position: 'relative',
+                        overflow: 'hidden',
+                        '&:hover': {
+                          backgroundColor: isDark
+                            ? alpha(theme.palette.primary.dark, 0.05)
+                            : alpha(theme.palette.primary.light, 0.05),
+                        },
+                        display: 'flex',
+                        flexDirection: 'column',
                       }}
                     >
-                      {item.name}
-                    </Typography>
-                    <Tooltip title={t('tests.components.item.actions.test')}>
-                      <span>
-                        <Button
-                          size="small"
-                          variant="outlined"
-                          color="primary"
-                          disabled={
-                            loadingItems.includes(item.name) || isCheckingAll
-                          }
+                      <Box sx={{ p: 1.3, flex: 1 }}>
+                        <Box
                           sx={{
-                            minWidth: '32px',
-                            width: '32px',
-                            height: '32px',
-                            borderRadius: '50%',
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            alignItems: 'center',
+                            gap: 1,
+                            mb: 0.5,
                           }}
-                          onClick={() => checkSingleMedia(item.name)}
                         >
-                          <RefreshRounded
+                          <Typography
+                            variant="subtitle1"
+                            noWrap
+                            title={item.name}
                             sx={{
-                              animation: loadingItems.includes(item.name)
-                                ? 'spin 1s linear infinite'
-                                : 'none',
-                              '@keyframes spin': {
-                                '0%': { transform: 'rotate(0deg)' },
-                                '100%': { transform: 'rotate(360deg)' },
-                              },
+                              fontWeight: 600,
+                              fontSize: '1rem',
+                              color: 'text.primary',
+                              minWidth: 0,
+                            }}
+                          >
+                            {item.name}
+                          </Typography>
+                          <Tooltip
+                            title={t('tests.components.item.actions.test')}
+                          >
+                            <span>
+                              <Button
+                                size="small"
+                                variant="outlined"
+                                color="primary"
+                                disabled={
+                                  loadingItems.includes(item.name) ||
+                                  isCheckingAll
+                                }
+                                sx={{
+                                  flexShrink: 0,
+                                  minWidth: '32px',
+                                  width: '32px',
+                                  height: '32px',
+                                  borderRadius: '50%',
+                                }}
+                                onClick={() => checkSingleMedia(item.name)}
+                              >
+                                <RefreshRounded
+                                  sx={{
+                                    animation: loadingItems.includes(item.name)
+                                      ? 'spin 1s linear infinite'
+                                      : 'none',
+                                    '@keyframes spin': {
+                                      '0%': { transform: 'rotate(0deg)' },
+                                      '100%': { transform: 'rotate(360deg)' },
+                                    },
+                                  }}
+                                />
+                              </Button>
+                            </span>
+                          </Tooltip>
+                        </Box>
+
+                        <Box
+                          sx={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            flexWrap: 'wrap',
+                            gap: 1,
+                          }}
+                        >
+                          <Chip
+                            label={t(
+                              STATUS_LABEL_KEYS[item.status] ?? item.status,
+                            )}
+                            color={
+                              item.reason === 'region_unknown'
+                                ? 'warning'
+                                : getStatusColor(item.status)
+                            }
+                            size="small"
+                            icon={getStatusIcon(item.status)}
+                            sx={{
+                              maxWidth: '100%',
+                              fontWeight:
+                                item.status === 'Pending' ? 'normal' : 'bold',
                             }}
                           />
-                        </Button>
-                      </span>
-                    </Tooltip>
-                  </Box>
 
-                  <Box
-                    sx={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      flexWrap: 'wrap',
-                      gap: 1,
-                    }}
-                  >
-                    <Chip
-                      label={t(STATUS_LABEL_KEYS[item.status] ?? item.status)}
-                      color={getStatusColor(item.status)}
-                      size="small"
-                      icon={getStatusIcon(item.status)}
-                      sx={{
-                        fontWeight:
-                          item.status === 'Pending' ? 'normal' : 'bold',
-                      }}
-                    />
+                          {item.region && (
+                            <Chip
+                              // Windows draws flag emoji as two letters, which would repeat the code.
+                              label={
+                                isWindows
+                                  ? item.region.replace(
+                                      /[\u{1F1E6}-\u{1F1FF}]/gu,
+                                      '',
+                                    )
+                                  : item.region
+                              }
+                              size="small"
+                              variant="outlined"
+                              color="info"
+                            />
+                          )}
+                        </Box>
+                        {item.reason && item.status !== 'Pending' && (
+                          <Typography
+                            variant="caption"
+                            color="text.secondary"
+                            sx={{
+                              display: 'block',
+                              mt: 0.75,
+                              lineHeight: 1.35,
+                            }}
+                          >
+                            {reasonText(item.reason)}
+                          </Typography>
+                        )}
+                      </Box>
 
-                    {item.region && (
-                      <Chip
-                        label={item.region}
-                        size="small"
-                        variant="outlined"
-                        color="info"
+                      <Divider
+                        sx={{
+                          borderStyle: 'dashed',
+                          borderColor: alpha(theme.palette.divider, 0.2),
+                          mx: 1,
+                        }}
                       />
-                    )}
-                  </Box>
-                </Box>
 
-                <Divider
-                  sx={{
-                    borderStyle: 'dashed',
-                    borderColor: alpha(theme.palette.divider, 0.2),
-                    mx: 1,
-                  }}
-                />
-
-                <Box sx={{ px: 1.5, py: 0.2 }}>
-                  <Typography
-                    variant="caption"
-                    sx={{
-                      display: 'block',
-                      color: 'text.secondary',
-                      fontSize: '0.7rem',
-                      textAlign: 'right',
-                    }}
-                  >
-                    {item.check_time || '-- --'}
-                  </Typography>
-                </Box>
-              </Card>
-            </Grid>
+                      <Box sx={{ px: 1.5, py: 0.2 }}>
+                        <Typography
+                          variant="caption"
+                          sx={{
+                            display: 'block',
+                            color: 'text.secondary',
+                            fontSize: '0.7rem',
+                            textAlign: 'right',
+                          }}
+                        >
+                          {item.check_time || '-- --'}
+                        </Typography>
+                      </Box>
+                    </Card>
+                  </Grid>
+                ))}
+              </Grid>
+            </Box>
           ))}
-        </Grid>
+        </>
       )}
     </BasePage>
   )

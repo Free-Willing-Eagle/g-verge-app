@@ -19,7 +19,7 @@
         "traffic": "Cartão de estatísticas de tráfego",
         "tests": "Cartão de testes de sites",
         "ip": "Cartão de informações de IP",
-        "clashInfo": "Cartões de informações do Clash",
+        "clashInfo": "Cartões de informações do núcleo de rede",
         "systemInfo": "Cartões de informações do sistema"
       },
       "title": "Configurações do início"
@@ -41,7 +41,7 @@
       }
     },
     "clashInfo": {
-      "title": "Informações do Clash",
+      "title": "Informações do núcleo de rede",
       "fields": {
         "coreVersion": "Versão do núcleo",
         "systemProxyAddress": "Endereço do proxy do sistema",
@@ -57,7 +57,7 @@
         "autoLaunch": "Início automático",
         "runningMode": "Modo de execução",
         "lastCheckUpdate": "Última verificação de atualização",
-        "vergeVersion": "Versão do Verge"
+        "vergeVersion": "Versão do G Verge"
       },
       "actions": {
         "settings": "Configurações"

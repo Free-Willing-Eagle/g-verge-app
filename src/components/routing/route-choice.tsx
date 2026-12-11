@@ -49,7 +49,7 @@ export function RouteChoice({
       .map((source) => ({
         value: connectionTarget(source.uid!),
         name: source.viaServer
-          ? `${source.name ?? 'Мой сервер'} (Tailscale)`
+          ? (source.name ?? 'Мой сервер')
           : source.empty
             ? `${source.name ?? 'VPN'} (нет ссылки)`
             : (source.name ?? 'Мое подключение'),

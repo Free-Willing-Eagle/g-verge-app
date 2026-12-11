@@ -364,7 +364,7 @@ export const TunnelsViewer = forwardRef<TunnelsViewerRef>((_, ref) => {
                 />
                 <Select
                   size="small"
-                  sx={{ width: 200, '> div': { py: '7.5px' } }}
+                  sx={{ minWidth: 200, '> div': { py: '7.5px' } }}
                   value={values.network}
                   onChange={(e) =>
                     setValues((v) => ({
@@ -478,7 +478,7 @@ export const TunnelsViewer = forwardRef<TunnelsViewerRef>((_, ref) => {
                 />
                 <Select
                   size="small"
-                  sx={{ width: 200, '> div': { py: '7.5px' } }}
+                  sx={{ minWidth: 200, '> div': { py: '7.5px' } }}
                   value={effectiveGroup}
                   displayEmpty
                   onChange={(e) => {
@@ -540,7 +540,7 @@ export const TunnelsViewer = forwardRef<TunnelsViewerRef>((_, ref) => {
                 />
                 <Select
                   size="small"
-                  sx={{ width: 200, '> div': { py: '7.5px' } }}
+                  sx={{ minWidth: 200, '> div': { py: '7.5px' } }}
                   value={selectedProxyToken}
                   displayEmpty
                   onChange={(e) => {

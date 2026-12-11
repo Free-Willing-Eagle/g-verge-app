@@ -110,17 +110,30 @@ export const LayoutSidebar = ({ isDark, isCollapsed }: LayoutSidebarProps) => {
         >
           Настройки
         </LayoutItem>
-        <Box component="details" sx={{ px: 2, mt: 3 }}>
+        <Box component="details" sx={{ mt: 2 }}>
           <Typography
             component="summary"
             variant="body2"
-            sx={{ cursor: 'pointer', color: 'text.secondary', py: 1 }}
+            noWrap
+            title={isCollapsed ? 'Для специалиста' : undefined}
+            sx={{
+              cursor: 'pointer',
+              color: 'text.secondary',
+              py: 1,
+              px: isCollapsed ? 1 : 3,
+            }}
           >
             Для специалиста
           </Typography>
-          <Typography variant="caption" color="text.secondary">
-            Для обычного выбора VPN эти настройки не нужны.
-          </Typography>
+          {!isCollapsed && (
+            <Typography
+              variant="caption"
+              color="text.secondary"
+              sx={{ display: 'block', px: 3, pb: 1 }}
+            >
+              Для обычного выбора VPN эти настройки не нужны.
+            </Typography>
+          )}
           {navItems
             .filter((item) => item.path !== '/')
             .map((item) => (

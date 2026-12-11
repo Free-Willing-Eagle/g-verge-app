@@ -7,6 +7,7 @@ import {
   noLinkKey,
   readConnection,
   routeRules,
+  serverConnection,
   serverTarget,
   siteAddress,
 } from './model'
@@ -53,16 +54,31 @@ describe('personal routing compilation', () => {
     )
   })
 
-  it('binds a server exit to the Tailscale device', () => {
+  it('reaches the own server through Tailscale first and the internet when Tailscale fails', () => {
     const server = readConnection('s', 'VPS', {
       proxies: [
         { name: 'VPS', type: 'socks5', server: '100.64.0.10', port: 1080 },
+        { name: 'Интернет', type: 'vless', server: '203.0.113.5', port: 8443 },
       ],
     })
-    const result = compileWorkspace(emptyWorkspace(), [
-      { ...server, bindInterface: 'utun5' },
+    const auto = compileWorkspace(emptyWorkspace(), [
+      serverConnection(server, 'auto', 'utun5'),
     ])
-    expect(result.proxies[0]['interface-name']).toBe('utun5')
+    expect(auto.proxies.map((node) => node['interface-name'])).toEqual([
+      'utun5',
+      undefined,
+    ])
+    expect(auto['proxy-groups'][0]).toMatchObject({
+      type: 'fallback',
+      proxies: ['connection-s/VPS', 'connection-s/Интернет'],
+    })
+    expect(serverConnection(server, 'auto', null).proxies).toHaveLength(1)
+    expect(serverConnection(server, 'vpn', 'utun5').proxies).toEqual([
+      server.proxies[1],
+    ])
+    expect(() => serverConnection(server, 'tailscale', null)).toThrow(
+      'Tailscale',
+    )
   })
 
   it('places Tailscale exceptions first, chosen sites above Russian sites, programs after them', () => {
@@ -355,7 +371,13 @@ describe('personal routing compilation', () => {
     )
     expect(() =>
       compile({ blocked: connectionTarget('working') }, [
-        { ...blocked, bindInterface: 'utun5' },
+        {
+          ...blocked,
+          proxies: blocked.proxies.map((node) => ({
+            ...node,
+            'interface-name': 'utun5',
+          })),
+        },
       ]),
     ).toThrow('Tailscale')
   })

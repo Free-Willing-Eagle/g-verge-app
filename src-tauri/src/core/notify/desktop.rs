@@ -33,6 +33,11 @@ fn notify(title: Cow<'_, str>, body: Cow<'_, str>) {
     app_handle.notification().builder().title(title).body(body).show().ok();
 }
 
+/// For G Verge's own messages, which are written in Russian rather than looked up by key.
+pub fn notify_text(title: &str, body: &str) {
+    notify(Cow::Borrowed(title), Cow::Borrowed(body));
+}
+
 pub async fn notify_event<'a>(event: NotificationEvent<'a>) {
     match event {
         NotificationEvent::DashboardToggled => {

@@ -31,12 +31,12 @@ fn item(status: impl Into<String>, region: Option<String>) -> UnlockItem {
 pub(super) async fn check_disney_plus(client: &Client) -> UnlockItem {
     let assertion = match get_assertion(client).await {
         Ok(assertion) => assertion,
-        Err(item) => return item,
+        Err(item) => return *item,
     };
 
     let refresh_token = match get_refresh_token(client, &assertion).await {
         Ok(token) => token,
-        Err(item) => return item,
+        Err(item) => return *item,
     };
 
     let unavailable = is_unavailable(client).await;
@@ -96,7 +96,7 @@ pub(super) async fn check_disney_plus(client: &Client) -> UnlockItem {
     }
 }
 
-async fn get_assertion(client: &Client) -> Result<String, UnlockItem> {
+async fn get_assertion(client: &Client) -> Result<String, Box<UnlockItem>> {
     let response = client
         .post(DEVICE_URL)
         .header("authorization", AUTH_HEADER)
@@ -108,20 +108,20 @@ async fn get_assertion(client: &Client) -> Result<String, UnlockItem> {
         }))
         .send()
         .await
-        .map_err(|_| item("Failed (Network Connection)", None))?;
+        .map_err(|_| Box::new(item("Failed (Network Connection)", None)))?;
 
     if response.status() == StatusCode::FORBIDDEN {
-        return Err(item("No (IP Banned By Disney+)", None));
+        return Err(Box::new(item("No (IP Banned By Disney+)", None)));
     }
 
     response
         .json::<DeviceResponse>()
         .await
         .map(|data| data.assertion)
-        .map_err(|_| item("Failed (Cannot extract assertion)", None))
+        .map_err(|_| Box::new(item("Failed (Cannot extract assertion)", None)))
 }
 
-async fn get_refresh_token(client: &Client, assertion: &str) -> Result<String, UnlockItem> {
+async fn get_refresh_token(client: &Client, assertion: &str) -> Result<String, Box<UnlockItem>> {
     let response = client
         .post(TOKEN_URL)
         .header("authorization", AUTH_HEADER)
@@ -135,21 +135,21 @@ async fn get_refresh_token(client: &Client, assertion: &str) -> Result<String, U
         ])
         .send()
         .await
-        .map_err(|_| item("Failed (Network Connection)", None))?;
+        .map_err(|_| Box::new(item("Failed (Network Connection)", None)))?;
 
     let status = response.status();
     let body = response
         .text()
         .await
-        .map_err(|_| item("Failed (Cannot read token response)", None))?;
+        .map_err(|_| Box::new(item("Failed (Cannot read token response)", None)))?;
 
     if status == StatusCode::FORBIDDEN || body.contains("forbidden-location") || body.contains("403 ERROR") {
-        return Err(item("No (IP Banned By Disney+)", None));
+        return Err(Box::new(item("No (IP Banned By Disney+)", None)));
     }
 
     serde_json::from_str::<TokenResponse>(&body)
         .map(|data| data.refresh_token)
-        .map_err(|_| item(format!("Failed (Cannot extract refresh token: {status})"), None))
+        .map_err(|_| Box::new(item(format!("Failed (Cannot extract refresh token: {status})"), None)))
 }
 
 async fn is_unavailable(client: &Client) -> bool {

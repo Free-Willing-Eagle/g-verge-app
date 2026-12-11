@@ -14,7 +14,20 @@ export type Connection = {
   name: string
   proxies: Record<string, unknown>[]
   providers: Record<string, Record<string, unknown>>
-  bindInterface?: string
+  /** The owner's server with both ways in: Tailscale first, the internet when Tailscale fails. */
+  fallback?: boolean
+}
+
+/** How G Verge reaches the owner's own server. Through another VPN is stored in `chains`, like for any VPN. */
+export type ServerMode = 'auto' | 'tailscale' | 'internet'
+
+// Checked every 30 s whether Tailscale is still reachable; a dead way is skipped within that time.
+const fallbackCheck = {
+  url: 'https://www.gstatic.com/generate_204',
+  'expected-status': 204,
+  interval: 30,
+  timeout: 5000,
+  lazy: false,
 }
 
 export type Site = { name: string; value: string }
@@ -37,6 +50,7 @@ export type Workspace = {
   serverDefaults?: Record<string, string>
   /** A connection reached through another one, for VPNs blocked on the local network. */
   chains?: Record<string, string>
+  serverModes?: Record<string, ServerMode>
   russiaDirect?: boolean
   siteLists?: SiteList[]
 }
@@ -232,6 +246,44 @@ export function readConnection(
   return { id, name, proxies: nodes, providers: feeds }
 }
 
+export const inTailscaleRange = (ip: string) => {
+  const [a, b] = ip.split('.').map(Number)
+  return a === 100 && b >= 64 && b <= 127
+}
+
+const isTailscaleNode = (node: Record<string, unknown>) =>
+  node.type === 'socks5' && inTailscaleRange(String(node.server))
+
+/** The ways into the owner's server that the chosen mode allows; through another VPN only the internet way can work. */
+export function serverConnection(
+  connection: Connection,
+  mode: ServerMode | 'vpn',
+  tailscale: string | null,
+): Connection {
+  const viaTailscale = connection.proxies.find(isTailscaleNode)
+  const viaInternet = connection.proxies.find((node) => !isTailscaleNode(node))
+  // The core otherwise binds every outbound to Wi-Fi, where Tailscale addresses are unreachable.
+  const bound =
+    viaTailscale && tailscale
+      ? { ...viaTailscale, 'interface-name': tailscale }
+      : undefined
+  const noTailscale = `${connection.name}: Tailscale на этом компьютере не подключен. Включи Tailscale или выбери вход через интернет в разделе «Мои VPN».`
+  if (mode === 'tailscale') {
+    if (!bound) throw new Error(noTailscale)
+    return { ...connection, proxies: [bound] }
+  }
+  if (mode !== 'auto') {
+    if (!viaInternet)
+      throw new Error(
+        `${connection.name}: нет данных для входа через интернет. Открой «Мои VPN», пока Tailscale подключен, и G Verge получит их сама.`,
+      )
+    return { ...connection, proxies: [viaInternet] }
+  }
+  const proxies = [bound, viaInternet].filter((node) => !!node)
+  if (!proxies.length) throw new Error(noTailscale)
+  return { ...connection, proxies, fallback: true }
+}
+
 export function serverTarget(id: string, name: string): string {
   return `${connectionTarget(id)}/node/${encodeURIComponent(name)}`
 }
@@ -339,9 +391,9 @@ export function compileWorkspace(
   for (const [id, via] of Object.entries(chains)) {
     const connection = connections.find((item) => item.id === id)!
     // A Tailscale address is reachable only through Tailscale itself, never through a VPN.
-    if (connection.bindInterface)
+    if (connection.proxies.some((node) => node['interface-name']))
       throw new Error(
-        `${connection.name}: сервер Tailscale подключается только напрямую.`,
+        `${connection.name}: через Tailscale сервер подключается только напрямую.`,
       )
     if (chainedThrough(id, chains).has(targetSource(via)!))
       throw new Error(
@@ -424,10 +476,6 @@ export function compileWorkspace(
         name: renamed.get(String(node.name)),
         // Without UDP the core skips the rule and sends QUIC directly, exposing the real address.
         udp: true,
-        // The core otherwise binds every outbound to Wi-Fi, where Tailscale addresses are unreachable.
-        ...(connection.bindInterface
-          ? { 'interface-name': connection.bindInterface }
-          : {}),
         // A node chained inside its own subscription keeps that chain; its first hop carries this one.
         ...(chains[connection.id] && !node['dialer-proxy']
           ? { 'dialer-proxy': chains[connection.id] }
@@ -482,7 +530,9 @@ export function compileWorkspace(
       )
     groups.push({
       name: target,
-      type: 'select',
+      ...(connection.fallback
+        ? { type: 'fallback', ...fallbackCheck }
+        : { type: 'select' }),
       ...(renamed.size ? { proxies: ordered } : {}),
       ...(feeds.length ? { use: feeds } : {}),
     })

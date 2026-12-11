@@ -2,7 +2,7 @@ use crate::core::notify::NoticeStatus;
 use crate::core::notify::{Refresh, announce};
 use crate::{
     config::{Config, MixedPort},
-    core::{CoreManager, handle, tray},
+    core::{handle, tray},
     feat::run_exit_cleanup_flow,
     process::AsyncHandler,
     utils,
@@ -16,18 +16,6 @@ use std::sync::{Arc, LazyLock};
 #[allow(clippy::expect_used)]
 static TLS_CONFIG: LazyLock<Arc<rustls::ClientConfig>> =
     LazyLock::new(|| Arc::new(utils::network::build_webpki_rooted_tls_config().expect("Failed to set TLS versions")));
-
-pub async fn restart_clash_core() {
-    match CoreManager::global().restart_core().await {
-        Ok(_) => {
-            announce(Refresh::Clash);
-        }
-        Err(err) => {
-            handle::Handle::notice(NoticeStatus::SetConfigError, format!("{err:#}"));
-            logging!(error, Type::Core, "restart core failed: {err:#}");
-        }
-    }
-}
 
 pub async fn restart_app() {
     logging!(debug, Type::System, "启动重启应用流程");

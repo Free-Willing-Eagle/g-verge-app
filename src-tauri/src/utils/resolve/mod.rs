@@ -167,6 +167,10 @@ async fn init_silent_updater() {
         feat::restart_app().await;
     }
 
+    let tray_app_handle = app_handle.clone();
+    tokio::spawn(async move {
+        SilentUpdater::global().start_tray_check(tray_app_handle).await;
+    });
     let app_handle = app_handle.clone();
     tokio::spawn(async move {
         SilentUpdater::global().start_background_check(app_handle).await;

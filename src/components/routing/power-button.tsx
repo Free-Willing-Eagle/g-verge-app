@@ -8,20 +8,14 @@ import {
   Typography,
 } from '@mui/material'
 import { useEffect, useEffectEvent, useState } from 'react'
-import { getBaseConfig } from 'tauri-plugin-mihomo-api'
 
 import { useRoutingStatus } from '@/hooks/use-routing-status'
 import { useRoutingWorkspace } from '@/hooks/use-routing-workspace'
 import { useVerge } from '@/hooks/use-verge'
 import type { RoutingState } from '@/services/bindings'
-import {
-  getRuntimeState,
-  installService,
-  restartCore,
-  stopTailscaleDns,
-} from '@/services/cmds'
+import { setRoutingEnabled, stopTailscaleDns } from '@/services/cmds'
 import { revalidateQuery } from '@/services/query-client'
-import { deviceOs, isWindows } from '@/services/routing/platform'
+import { deviceOs } from '@/services/routing/platform'
 
 // Same colors as the tray icons in src-tauri/icons/tray-status-*.png.
 const colors: Record<RoutingState, string> = {
@@ -40,40 +34,8 @@ const actionLabels: Record<Action, string> = {
   dns: 'Исправляю DNS…',
 }
 
-async function waitFor(check: () => Promise<boolean>, seconds: number) {
-  for (let i = 0; i < seconds * 2; i++) {
-    if (await check().catch(() => false)) return true
-    await new Promise((resolve) => setTimeout(resolve, 500))
-  }
-  return false
-}
-
-/** TUN needs the privileged service; a Sidecar core accepts the setting but cannot open the tunnel. */
-async function ensurePrivilegedCore() {
-  let state = await getRuntimeState()
-  if (!state.tunCapable) {
-    const result = await installService()
-    if (result.status !== 'installed')
-      throw new Error(
-        isWindows
-          ? 'Windows не разрешила G Verge управлять подключениями. Нажми кнопку еще раз и ответь «Да» в окне Windows.'
-          : 'macOS не разрешила G Verge управлять подключениями. Нажми кнопку еще раз и подтверди запрос macOS паролем.',
-      )
-    state = await getRuntimeState()
-  }
-  if (state.mode !== 'Service' && !state.isAdmin) await restartCore()
-  const ready = await waitFor(async () => {
-    const next = await getRuntimeState()
-    return (next.mode === 'Service' || next.isAdmin) && next.tunCapable
-  }, 30)
-  if (!ready)
-    throw new Error(
-      'Служба G Verge не запустилась. Перезапусти G Verge и нажми кнопку снова.',
-    )
-}
-
 export function PowerButton({ compact }: { compact: boolean }) {
-  const { patchVerge } = useVerge()
+  const { mutateVerge } = useVerge()
   const { save, dirty, data } = useRoutingWorkspace()
   const status = useRoutingStatus()
   const [action, setAction] = useState<Action | null>(null)
@@ -89,16 +51,7 @@ export function PowerButton({ compact }: { compact: boolean }) {
       throw new Error('Сначала добавь VPN в разделе «Мои VPN».')
     if (!(await save()))
       throw new Error('Выбор не сохранился. Ошибка показана в «Программах».')
-    await ensurePrivilegedCore()
-    await patchVerge({ enable_tun_mode: true, enable_system_proxy: false })
-    const tunnel = await waitFor(
-      async () => (await getBaseConfig()).tun?.enable === true,
-      15,
-    )
-    if (!tunnel)
-      throw new Error(
-        `${deviceOs} не дала создать подключение. Перезапусти G Verge и включи снова.`,
-      )
+    await setRoutingEnabled(true)
   }
 
   const toggle = async () => {
@@ -106,18 +59,19 @@ export function PowerButton({ compact }: { compact: boolean }) {
     setAction(wasOn ? 'off' : 'on')
     setError('')
     try {
-      if (wasOn) await patchVerge({ enable_tun_mode: false })
+      if (wasOn) await setRoutingEnabled(false)
       else await turnOn()
     } catch (failure) {
-      // A half-enabled state would show as working while traffic still bypasses G Verge.
-      if (!wasOn)
-        await patchVerge({ enable_tun_mode: false }).catch(() => undefined)
+      // The app rolls a failed switch-on back itself and explains why in the error text.
       setError(
-        failure instanceof Error && failure.message
-          ? failure.message
-          : 'Не удалось переключить G Verge. Повтори через несколько секунд.',
+        typeof failure === 'string'
+          ? failure
+          : failure instanceof Error && failure.message
+            ? failure.message
+            : 'Не удалось переключить G Verge. Повтори через несколько секунд.',
       )
     } finally {
+      mutateVerge()
       setAction(null)
     }
   }
@@ -128,7 +82,7 @@ export function PowerButton({ compact }: { compact: boolean }) {
     setError('')
     try {
       await stopTailscaleDns()
-      await revalidateQuery(['personal-routing-status'])
+      await revalidateQuery(['personal-routing-extras'])
     } catch {
       setError(
         'Не удалось исправить DNS. Открой Tailscale и выключи «Use Tailscale DNS settings».',
@@ -145,8 +99,8 @@ export function PowerButton({ compact }: { compact: boolean }) {
     if (status.tailscaleMoved) rebind()
   }, [status.tailscaleMoved])
 
-  const state = busy ? 'checking' : status.state
-  const color = colors[state]
+  // The color is always the app's own state, the same one the tray icon shows.
+  const color = colors[status.state]
   const label = action
     ? actionLabels[action]
     : status.state === 'on'
@@ -166,8 +120,8 @@ export function PowerButton({ compact }: { compact: boolean }) {
           sx={{
             width: '100%',
             borderRadius: 3,
-            p: compact ? 1 : 1.5,
-            gap: 1.5,
+            p: compact ? 1 : 1.25,
+            gap: 1.25,
             justifyContent: compact ? 'center' : 'flex-start',
             color: '#fff',
             bgcolor: color,
@@ -176,16 +130,21 @@ export function PowerButton({ compact }: { compact: boolean }) {
           }}
         >
           {busy ? (
-            <CircularProgress size={28} sx={{ color: '#fff' }} />
+            <CircularProgress size={26} sx={{ color: '#fff', flexShrink: 0 }} />
           ) : (
-            <PowerSettingsNewRounded sx={{ fontSize: 28 }} />
+            <PowerSettingsNewRounded sx={{ fontSize: 26, flexShrink: 0 }} />
           )}
           {!compact && (
             <Box sx={{ textAlign: 'left', minWidth: 0 }}>
-              <Typography sx={{ fontWeight: 700, lineHeight: 1.2 }}>
+              <Typography
+                sx={{ fontWeight: 700, fontSize: 15, lineHeight: 1.25 }}
+              >
                 {busy ? label : status.title}
               </Typography>
-              <Typography variant="caption" sx={{ opacity: 0.9 }}>
+              <Typography
+                variant="caption"
+                sx={{ display: 'block', lineHeight: 1.3, opacity: 0.9 }}
+              >
                 {action === 'on'
                   ? `Может появиться запрос ${deviceOs}`
                   : busy

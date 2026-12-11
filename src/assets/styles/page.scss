@@ -4,16 +4,25 @@
   display: flex;
   flex-direction: column;
   > header {
-    flex: 0 0 58px;
+    flex: 0 0 auto;
+    min-height: 58px;
     width: 100%;
     // max-width: 850px;
     margin: 0 auto;
     padding: 0 20px;
     box-sizing: border-box;
     display: flex;
+    flex-wrap: wrap;
+    gap: 8px 16px;
+    padding-block: 8px;
     align-items: center;
     justify-content: space-between;
     border-bottom: 1px solid var(--divider-color);
+
+    > :not(:first-child) {
+      flex: 0 1 auto;
+      max-width: 100%;
+    }
   }
 
   .base-container {
@@ -34,6 +43,7 @@
       .base-content {
         width: calc(100% - 10px * 2);
         margin: 0 auto;
+        padding-bottom: 16px;
       }
     }
 

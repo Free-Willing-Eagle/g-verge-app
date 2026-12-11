@@ -11,7 +11,8 @@ pub fn get_unlock_items() -> Vec<UnlockItem> {
 
 async fn create_client() -> Result<Client, String> {
     let port = crate::config::MixedPort::effective().await;
-    let proxy = Proxy::all(format!("http://127.0.0.1:{port}")).map_err(|error| format!("创建代理失败: {error}"))?;
+    let proxy =
+        Proxy::all(format!("http://127.0.0.1:{port}")).map_err(|error| format!("Proxy setup failed: {error}"))?;
 
     Client::builder()
         .use_rustls_tls()
@@ -23,7 +24,7 @@ async fn create_client() -> Result<Client, String> {
         .cookie_store(true)
         .proxy(proxy)
         .build()
-        .map_err(|error| format!("创建HTTP客户端失败: {error}"))
+        .map_err(|error| format!("HTTP client setup failed: {error}"))
 }
 
 #[command]

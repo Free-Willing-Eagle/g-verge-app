@@ -7,7 +7,13 @@ use super::UnlockItem;
 pub(crate) const YOUTUBE_PREMIUM_NAME: &str = "YouTube Premium";
 
 pub(super) async fn check_youtube_premium(client: &Client) -> UnlockItem {
-    let Ok(response) = client.get("https://www.youtube.com/premium?hl=en").send().await else {
+    let Ok(response) = client
+        .get("https://www.youtube.com/premium?hl=en")
+        // Without it EU and UK exits get the cookie consent page instead of Premium.
+        .header("Cookie", "SOCS=CAI")
+        .send()
+        .await
+    else {
         return UnlockItem::checked(YOUTUBE_PREMIUM_NAME, "Failed", None);
     };
 

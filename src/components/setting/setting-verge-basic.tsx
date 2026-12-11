@@ -108,7 +108,7 @@ const SettingVergeBasic = ({ onError }: Props) => {
           onChange={(e) => onChangeData({ language: e })}
           onGuard={(e) => patchVerge({ language: e })}
         >
-          <Select size="small" sx={{ width: 110, '> div': { py: '7.5px' } }}>
+          <Select size="small" sx={{ minWidth: 110, '> div': { py: '7.5px' } }}>
             {languageOptions.map(({ code, label }) => (
               <MenuItem key={code} value={code}>
                 {label}
@@ -142,7 +142,10 @@ const SettingVergeBasic = ({ onError }: Props) => {
             onChange={(e) => onChangeData({ tray_event: e })}
             onGuard={(e) => patchVerge({ tray_event: e })}
           >
-            <Select size="small" sx={{ width: 140, '> div': { py: '7.5px' } }}>
+            <Select
+              size="small"
+              sx={{ minWidth: 140, '> div': { py: '7.5px' } }}
+            >
               <MenuItem value="main_window">
                 {t(
                   'settings.components.verge.basic.trayOptions.showMainWindow',
@@ -178,7 +181,7 @@ const SettingVergeBasic = ({ onError }: Props) => {
           onChange={(e) => onChangeData({ env_type: e })}
           onGuard={(e) => patchVerge({ env_type: e })}
         >
-          <Select size="small" sx={{ width: 140, '> div': { py: '7.5px' } }}>
+          <Select size="small" sx={{ minWidth: 140, '> div': { py: '7.5px' } }}>
             <MenuItem value="bash">Bash</MenuItem>
             <MenuItem value="fish">Fish</MenuItem>
             <MenuItem value="nushell">Nushell</MenuItem>
@@ -198,7 +201,7 @@ const SettingVergeBasic = ({ onError }: Props) => {
           onChange={(e) => onChangeData({ start_page: e })}
           onGuard={(e) => patchVerge({ start_page: e })}
         >
-          <Select size="small" sx={{ width: 140, '> div': { py: '7.5px' } }}>
+          <Select size="small" sx={{ minWidth: 140, '> div': { py: '7.5px' } }}>
             {Object.values(navigationItems).map((page) => {
               return (
                 <MenuItem key={page.path} value={page.path}>

@@ -7,7 +7,6 @@ pub enum Refresh {
     Clash,
     Verge,
     Profiles,
-    Proxies,
 }
 
 const REFRESH_WINDOW: Duration = Duration::from_millis(20);
@@ -47,7 +46,6 @@ fn emit(refresh: Refresh) {
         Refresh::Clash => FrontendEvent::RefreshClash,
         Refresh::Verge => FrontendEvent::RefreshVerge,
         Refresh::Profiles => FrontendEvent::RefreshProfiles,
-        Refresh::Proxies => FrontendEvent::RefreshProxyConfig,
     });
 }
 
@@ -60,7 +58,7 @@ mod tests {
         let batch = RefreshBatch::default();
         let delivered = Mutex::new(Vec::new());
         assert!(batch.enqueue(Refresh::Clash));
-        for refresh in [Refresh::Verge, Refresh::Clash, Refresh::Profiles, Refresh::Proxies] {
+        for refresh in [Refresh::Verge, Refresh::Clash, Refresh::Profiles] {
             assert!(!batch.enqueue(refresh));
         }
         tokio::time::timeout(Duration::from_secs(1), async {
@@ -78,13 +76,7 @@ mod tests {
         .await?;
         assert_eq!(
             *delivered.lock(),
-            [
-                Refresh::Clash,
-                Refresh::Verge,
-                Refresh::Profiles,
-                Refresh::Proxies,
-                Refresh::Clash
-            ]
+            [Refresh::Clash, Refresh::Verge, Refresh::Profiles, Refresh::Clash]
         );
         assert!(batch.enqueue(Refresh::Verge));
         Ok(())

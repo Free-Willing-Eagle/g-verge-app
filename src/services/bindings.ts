@@ -47,6 +47,9 @@ export const commands = {
     __TAURI_INVOKE<RunStateView_Serialize>('get_runtime_state'),
   /**  Shared by the window button and the tray icon, so both always agree. */
   getRoutingStatus: () => __TAURI_INVOKE<RoutingState>('get_routing_status'),
+  /**  The window button and the tray menu switch G Verge through this one path. */
+  setRoutingEnabled: (enable: boolean) =>
+    __TAURI_INVOKE<null>('set_routing_enabled', { enable }),
   getPendingFailures: () =>
     __TAURI_INVOKE<PendingFailure[]>('get_pending_failures'),
   getSidecarFailure: () =>
@@ -1104,6 +1107,10 @@ export type UnlockItem_Deserialize = {
   status: string
   region?: string | null
   check_time?: string | null
+  /**  Section on the Test page. */
+  group?: string
+  /**  Code explaining a failed or uncertain result. */
+  reason?: string | null
 }
 
 export type UnlockItem_Serialize = {
@@ -1111,6 +1118,10 @@ export type UnlockItem_Serialize = {
   status: string
   region: string | null
   check_time: string | null
+  /**  Section on the Test page. */
+  group: string
+  /**  Code explaining a failed or uncertain result. */
+  reason: string | null
 }
 
 export type ValidationErrorKind =
@@ -1148,6 +1159,7 @@ export type VergeEventPayloads_Deserialize = {
   'profile-update-completed': ProfileUpdatePayload
   'verge://run-state-changed': RunStateView_Deserialize
   'verge://pending-failures-changed': null
+  'verge://routing-status-changed': RoutingState
 }
 
 export type VergeEventPayloads_Serialize = {
@@ -1162,6 +1174,7 @@ export type VergeEventPayloads_Serialize = {
   'profile-update-completed': ProfileUpdatePayload
   'verge://run-state-changed': RunStateView_Serialize
   'verge://pending-failures-changed': null
+  'verge://routing-status-changed': RoutingState
 }
 
 export type WebDavFile = {

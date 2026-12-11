@@ -259,7 +259,7 @@ const SettingClash = ({ onError }: Props) => {
             return patchClash({ 'log-level': e })
           }}
         >
-          <Select size="small" sx={{ width: 100, '> div': { py: '7.5px' } }}>
+          <Select size="small" sx={{ minWidth: 100, '> div': { py: '7.5px' } }}>
             <MenuItem value="debug">
               {t('settings.sections.clash.form.options.logLevel.debug')}
             </MenuItem>

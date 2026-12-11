@@ -92,7 +92,7 @@ impl Handle {
         self.is_exiting.load(Ordering::Acquire)
     }
 
-    pub(super) fn send_event(event: FrontendEvent) {
+    pub(crate) fn send_event(event: FrontendEvent) {
         let handle = Self::global();
         if handle.is_exiting() {
             return;

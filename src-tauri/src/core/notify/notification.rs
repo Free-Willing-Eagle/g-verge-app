@@ -14,6 +14,8 @@ pub enum FrontendEvent<'a> {
     RefreshClash,
     RefreshVerge,
     RefreshProfiles,
+    // Nothing sends it since the tray lost proxy switching; kept so the frontend event contract stays as it is.
+    #[allow(dead_code)]
     RefreshProxyConfig,
     NoticeMessage {
         status: NoticeStatus,
@@ -35,6 +37,9 @@ pub enum FrontendEvent<'a> {
         state: crate::core::runstate::RunStateView,
     },
     PendingFailuresChanged,
+    RoutingStatusChanged {
+        state: crate::core::routing_status::RoutingState,
+    },
     #[cfg(target_os = "linux")]
     ThemeChanged {
         theme: tauri::Theme,
@@ -412,6 +417,13 @@ fn sample_frontend_events(uid: &String) -> Vec<(FrontendEvent<'_>, &'static str,
             json!(null),
         ),
         (
+            FrontendEvent::RoutingStatusChanged {
+                state: crate::core::routing_status::RoutingState::On,
+            },
+            "verge://routing-status-changed",
+            json!("on"),
+        ),
+        (
             FrontendEvent::ProfileChanged {
                 current_profile_id: uid,
             },
@@ -463,6 +475,7 @@ frontend_events! {
     profile_completed: ProfileUpdatePayload = "profile-update-completed", FrontendEvent::ProfileUpdateCompleted { uid } => ProfileUpdatePayload { uid: uid.to_string() };
     run_state: crate::core::runstate::RunStateView = "verge://run-state-changed", FrontendEvent::RunStateChanged { state } => state;
     pending_failures: () = "verge://pending-failures-changed", FrontendEvent::PendingFailuresChanged => ();
+    routing_status: crate::core::routing_status::RoutingState = "verge://routing-status-changed", FrontendEvent::RoutingStatusChanged { state } => state;
 }
 
 #[derive(serde::Serialize, specta::Type)]

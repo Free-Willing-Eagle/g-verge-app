@@ -5,15 +5,13 @@ use tokio::task::JoinSet;
 
 use clash_verge_logging::{Type, logging};
 
-mod bahamut;
-mod bilibili;
 mod chatgpt;
 mod claude;
 mod disney_plus;
 mod gemini;
-mod muse;
 mod netflix;
 mod prime_video;
+mod probe;
 mod spotify;
 mod tiktok;
 mod types;
@@ -22,18 +20,17 @@ mod youtube;
 
 pub use types::UnlockItem;
 
-const MAX_CONCURRENT_CHECKS: usize = 4;
+// Enough to finish the full list in about a minute without flooding a slow VPN.
+const MAX_CONCURRENT_CHECKS: usize = 6;
+const CHECK_TIMEOUT: Duration = Duration::from_secs(25);
 
+/// Region-aware checks kept from Clash Verge Rev; the rest only test that the site opens.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum UnlockCheck {
-    BilibiliChinaMainland,
-    BilibiliHkMcTw,
-    ChatGptWeb,
+enum Special {
+    ChatGpt,
     Claude,
     Gemini,
-    MuseAi,
     YouTubePremium,
-    BahamutAnime,
     Netflix,
     DisneyPlus,
     PrimeVideo,
@@ -41,55 +38,13 @@ enum UnlockCheck {
     TikTok,
 }
 
-impl UnlockCheck {
-    const ALL: &[Self] = &[
-        Self::BilibiliChinaMainland,
-        Self::BilibiliHkMcTw,
-        Self::ChatGptWeb,
-        Self::Claude,
-        Self::Gemini,
-        Self::MuseAi,
-        Self::YouTubePremium,
-        Self::BahamutAnime,
-        Self::Netflix,
-        Self::DisneyPlus,
-        Self::PrimeVideo,
-        Self::Spotify,
-        Self::TikTok,
-    ];
-
-    fn from_name(name: &str) -> Option<Self> {
-        Self::ALL.iter().copied().find(|check| check.name() == name)
-    }
-
-    const fn name(self) -> &'static str {
-        match self {
-            Self::BilibiliChinaMainland => bilibili::BILIBILI_CHINA_MAINLAND_NAME,
-            Self::BilibiliHkMcTw => bilibili::BILIBILI_HK_MC_TW_NAME,
-            Self::ChatGptWeb => chatgpt::CHATGPT_WEB_NAME,
-            Self::Claude => claude::CLAUDE_NAME,
-            Self::Gemini => gemini::GEMINI_NAME,
-            Self::MuseAi => muse::MUSE_AI_NAME,
-            Self::YouTubePremium => youtube::YOUTUBE_PREMIUM_NAME,
-            Self::BahamutAnime => bahamut::BAHAMUT_ANIME_NAME,
-            Self::Netflix => netflix::NETFLIX_NAME,
-            Self::DisneyPlus => disney_plus::DISNEY_NAME,
-            Self::PrimeVideo => prime_video::PRIME_VIDEO_NAME,
-            Self::Spotify => spotify::SPOTIFY_NAME,
-            Self::TikTok => tiktok::TIKTOK_NAME,
-        }
-    }
-
+impl Special {
     async fn check(self, client: &Client) -> UnlockItem {
         match self {
-            Self::BilibiliChinaMainland => bilibili::check_bilibili_china_mainland(client).await,
-            Self::BilibiliHkMcTw => bilibili::check_bilibili_hk_mc_tw(client).await,
-            Self::ChatGptWeb => chatgpt::check_chatgpt(client).await,
+            Self::ChatGpt => chatgpt::check_chatgpt(client).await,
             Self::Claude => claude::check_claude(client).await,
             Self::Gemini => gemini::check_gemini(client).await,
-            Self::MuseAi => muse::check_muse_ai(client).await,
             Self::YouTubePremium => youtube::check_youtube_premium(client).await,
-            Self::BahamutAnime => bahamut::check_bahamut_anime(client).await,
             Self::Netflix => netflix::check_netflix(client).await,
             Self::DisneyPlus => disney_plus::check_disney_plus(client).await,
             Self::PrimeVideo => prime_video::check_prime_video(client).await,
@@ -97,19 +52,140 @@ impl UnlockCheck {
             Self::TikTok => tiktok::check_tiktok(client).await,
         }
     }
+}
 
-    async fn check_with_timeout(self, client: &Client) -> UnlockItem {
-        tokio::time::timeout(Duration::from_secs(15), self.check(client))
+struct Service {
+    name: &'static str,
+    group: &'static str,
+    url: &'static str,
+    special: Option<Special>,
+}
+
+const fn site(name: &'static str, group: &'static str, url: &'static str) -> Service {
+    Service {
+        name,
+        group,
+        url,
+        special: None,
+    }
+}
+
+const fn special(name: &'static str, group: &'static str, url: &'static str, check: Special) -> Service {
+    Service {
+        name,
+        group,
+        url,
+        special: Some(check),
+    }
+}
+
+// Group keys are translated on the Test page; the order here is the order on screen.
+const SERVICES: &[Service] = &[
+    special("ChatGPT", "ai", "https://chatgpt.com", Special::ChatGpt),
+    special("Claude", "ai", "https://claude.ai", Special::Claude),
+    special("Gemini", "ai", "https://gemini.google.com", Special::Gemini),
+    site("Perplexity", "ai", "https://www.perplexity.ai"),
+    site("Microsoft Copilot", "ai", "https://copilot.microsoft.com"),
+    site("Grok", "ai", "https://grok.com"),
+    site("DeepSeek", "ai_china", "https://chat.deepseek.com"),
+    site("Qwen", "ai_china", "https://chat.qwen.ai"),
+    site("Kimi", "ai_china", "https://www.kimi.com"),
+    site("Doubao", "ai_china", "https://www.doubao.com"),
+    site("ERNIE Bot", "ai_china", "https://yiyan.baidu.com"),
+    site("YouTube", "social", "https://www.youtube.com"),
+    site("Instagram", "social", "https://www.instagram.com"),
+    site("Facebook", "social", "https://www.facebook.com"),
+    site("WhatsApp", "social", "https://web.whatsapp.com"),
+    site("Telegram", "social", "https://web.telegram.org"),
+    site("X", "social", "https://x.com"),
+    site("Discord", "social", "https://discord.com"),
+    site("Reddit", "social", "https://www.reddit.com"),
+    site("LinkedIn", "social", "https://www.linkedin.com"),
+    special("TikTok", "social", "https://www.tiktok.com", Special::TikTok),
+    site("WeChat", "china", "https://weixin.qq.com"),
+    site("Weibo", "china", "https://weibo.com"),
+    site("Douyin", "china", "https://www.douyin.com"),
+    site("Xiaohongshu", "china", "https://www.xiaohongshu.com"),
+    site("Bilibili", "china", "https://www.bilibili.com"),
+    site("Baidu", "china", "https://www.baidu.com"),
+    site("Taobao", "china", "https://www.taobao.com"),
+    special(
+        "YouTube Premium",
+        "media",
+        "https://www.youtube.com",
+        Special::YouTubePremium,
+    ),
+    special("Netflix", "media", "https://www.netflix.com", Special::Netflix),
+    special("Disney+", "media", "https://www.disneyplus.com", Special::DisneyPlus),
+    special(
+        "Prime Video",
+        "media",
+        "https://www.primevideo.com",
+        Special::PrimeVideo,
+    ),
+    special("Spotify", "media", "https://open.spotify.com", Special::Spotify),
+    site("Twitch", "media", "https://www.twitch.tv"),
+    site("Google", "web", "https://www.google.com"),
+    site("GitHub", "web", "https://github.com"),
+    site("Apple", "web", "https://www.apple.com"),
+    site("Steam", "web", "https://store.steampowered.com"),
+    site("Wikipedia", "web", "https://www.wikipedia.org"),
+    site("Яндекс", "russia", "https://ya.ru"),
+    site("VK", "russia", "https://vk.com"),
+    site("Госуслуги", "russia", "https://www.gosuslugi.ru"),
+    site("Сбербанк", "russia", "https://www.sberbank.ru"),
+];
+
+impl Service {
+    fn find(name: &str) -> Option<&'static Self> {
+        SERVICES.iter().find(|service| service.name == name)
+    }
+
+    fn pending(&self) -> UnlockItem {
+        let mut item = UnlockItem::pending(self.name);
+        item.group = self.group.to_string();
+        item
+    }
+
+    async fn check(&self, client: &Client) -> UnlockItem {
+        let mut item = match probe::open_page(client, self.url).await {
+            Err(blocked) => {
+                let mut item = UnlockItem::checked(self.name, blocked.status, None);
+                item.reason = Some(blocked.reason);
+                item
+            }
+            Ok(()) => match self.special {
+                None => UnlockItem::checked(self.name, "Yes", None),
+                Some(special) => {
+                    let mut item = special.check(client).await;
+                    // The page opened, so a failed region check must not read as "unavailable".
+                    if item.status.starts_with("Failed") {
+                        item.status = "Yes".into();
+                        item.reason = Some("region_unknown".into());
+                    }
+                    item
+                }
+            },
+        };
+        item.name = self.name.to_string();
+        item.group = self.group.to_string();
+        item
+    }
+
+    async fn check_with_timeout(&self, client: &Client) -> UnlockItem {
+        tokio::time::timeout(CHECK_TIMEOUT, self.check(client))
             .await
-            .unwrap_or_else(|_| UnlockItem::checked(self.name(), "Failed", None))
+            .unwrap_or_else(|_| {
+                let mut item = UnlockItem::checked(self.name, "Failed", None);
+                item.group = self.group.to_string();
+                item.reason = Some("timeout".into());
+                item
+            })
     }
 }
 
 pub fn default_unlock_items() -> Vec<UnlockItem> {
-    UnlockCheck::ALL
-        .iter()
-        .map(|check| UnlockItem::pending(check.name()))
-        .collect()
+    SERVICES.iter().map(Service::pending).collect()
 }
 
 pub async fn check_media_unlock<F>(client: &Client, on_complete: F) -> Vec<UnlockItem>
@@ -117,8 +193,8 @@ where
     F: Fn(&UnlockItem) + Send,
 {
     let mut tasks = JoinSet::new();
-    let mut checks = UnlockCheck::ALL.iter().copied();
-    let spawn = |tasks: &mut JoinSet<UnlockItem>, check: UnlockCheck| {
+    let mut checks = SERVICES.iter();
+    let spawn = |tasks: &mut JoinSet<UnlockItem>, check: &'static Service| {
         let client = client.clone();
         tasks.spawn(async move { check.check_with_timeout(&client).await });
     };
@@ -134,7 +210,7 @@ where
                 on_complete(&item);
                 results.push(item);
             }
-            Err(e) => logging!(error, Type::Network, "任务执行失败: {e}"),
+            Err(e) => logging!(error, Type::Network, "Service check task failed: {e}"),
         }
 
         if let Some(check) = checks.next() {
@@ -146,7 +222,7 @@ where
 }
 
 pub async fn check_media_unlock_item(client: &Client, name: &str) -> Result<UnlockItem, String> {
-    let check = UnlockCheck::from_name(name).ok_or_else(|| format!("未知的流媒体检测项目: {name}"))?;
+    let check = Service::find(name).ok_or_else(|| format!("Unknown service: {name}"))?;
 
     Ok(check.check_with_timeout(client).await)
 }

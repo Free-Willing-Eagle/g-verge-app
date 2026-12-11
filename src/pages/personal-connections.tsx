@@ -18,7 +18,7 @@ import {
   TextField,
   Typography,
 } from '@mui/material'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
 
 import { BasePage } from '@/components/base'
@@ -31,27 +31,39 @@ import {
   connectionUsers,
   serverTarget,
   targetSource,
+  type ServerMode,
 } from '@/services/routing/model'
 import {
   chooseWireGuardFile,
   clearPersonalVpn,
   editPersonalVpn,
+  editServer,
+  fetchServerEntry,
   importPersonalVpn,
   refreshPersonalVpn,
   removeConnection,
 } from '@/services/routing/workspace'
 
-type Vpn = { uid: string; name: string; empty: boolean }
+type Vpn = { uid: string; name: string; empty: boolean; server: boolean }
 
 const vpn = (source: {
   uid: string | null
   name: string | null
   empty?: boolean
+  viaServer?: boolean
 }): Vpn => ({
   uid: source.uid!,
   name: source.name ?? 'VPN',
   empty: !!source.empty,
+  server: !!source.viaServer,
 })
+
+const serverModes: { value: ServerMode | 'vpn'; label: string }[] = [
+  { value: 'auto', label: 'Сначала Tailscale, без него через интернет' },
+  { value: 'tailscale', label: 'Только через Tailscale' },
+  { value: 'internet', label: 'Через интернет, без Tailscale' },
+  { value: 'vpn', label: 'Через другой VPN' },
+]
 
 export default function PersonalConnectionsPage() {
   const {
@@ -79,7 +91,56 @@ export default function PersonalConnectionsPage() {
   const [message, setMessage] = useState('')
   const [serverOpen, setServerOpen] = useState(false)
   const [chaining, setChaining] = useState<string[]>([])
-  const vpns = data?.sources.filter((source) => !source.viaServer)
+  const vpns = data?.sources
+  // The server gives its entry link only inside Tailscale, so it is taken once while Tailscale works.
+  const askedRef = useRef(new Set<string>())
+  useEffect(() => {
+    for (const source of data?.sources ?? []) {
+      if (
+        !source.viaServer ||
+        source.internet ||
+        askedRef.current.has(source.uid!)
+      )
+        continue
+      askedRef.current.add(source.uid!)
+      void fetchServerEntry(source.uid!)
+        .then(() => refetch())
+        .catch(() => undefined)
+    }
+  }, [data, refetch])
+  const fetchEntry = async (uid: string) => {
+    setWorking(true)
+    setError('')
+    try {
+      await fetchServerEntry(uid)
+      await refetch()
+      setMessage('Данные входа получены и сохранены на этом компьютере.')
+    } catch (caught) {
+      setError(failure(caught, 'Не удалось получить данные входа.'))
+    } finally {
+      setWorking(false)
+    }
+  }
+  const setServerMode = (uid: string, mode: ServerMode | 'vpn') => {
+    const others = Object.fromEntries(
+      Object.entries(draft?.chains ?? {}).filter(([id]) => id !== uid),
+    )
+    if (mode === 'vpn') {
+      const exclude = chainedThrough(uid, draft?.chains)
+      const first = data?.sources.find(
+        (item) => !exclude.has(item.uid!) && !item.viaServer && !item.empty,
+      )
+      if (!first)
+        return setError('Сначала добавь VPN, через который подключаться.')
+      return change({
+        chains: { ...others, [uid]: connectionTarget(first.uid!) },
+      })
+    }
+    change({
+      chains: others,
+      serverModes: { ...draft?.serverModes, [uid]: mode },
+    })
+  }
   const users = (uid: string) =>
     draft && data ? connectionUsers(uid, draft, data.sources) : []
   const failure = (caught: unknown, fallback: string) =>
@@ -101,7 +162,17 @@ export default function PersonalConnectionsPage() {
     setError('')
     try {
       const newLink = file?.text ?? link
-      if (!editing) {
+      if (editing?.server) {
+        await editServer(editing.uid, name, newLink)
+        await refetch()
+        setMessage(
+          newLink.trim()
+            ? (await apply())
+              ? `Данные входа для ${name.trim()} сохранены и уже применены.`
+              : `Данные входа для ${name.trim()} сохранены. Нажми «Сохранить выбор», чтобы они начали работать.`
+            : `Название изменено на «${name.trim()}».`,
+        )
+      } else if (!editing) {
         await importPersonalVpn(name, newLink)
         await refetch()
         setMessage(
@@ -274,7 +345,7 @@ export default function PersonalConnectionsPage() {
               <Typography variant="h6" component="h2" sx={{ flex: 1 }}>
                 {source.name}
               </Typography>
-              {source.subscription && (
+              {source.subscription && !source.viaServer && (
                 <Button
                   disabled={working}
                   startIcon={<RefreshRounded />}
@@ -323,7 +394,89 @@ export default function PersonalConnectionsPage() {
                 </Button>
               )}
             </Stack>
-            {source.empty ? (
+            {source.viaServer ? (
+              <Stack spacing={1} sx={{ mt: 2, maxWidth: 440 }}>
+                {!source.internet && (
+                  <Alert
+                    severity="info"
+                    action={
+                      <Button
+                        disabled={working}
+                        onClick={() => void fetchEntry(source.uid!)}
+                        sx={{ whiteSpace: 'nowrap' }}
+                      >
+                        Получить
+                      </Button>
+                    }
+                  >
+                    Чтобы подключаться к серверу без Tailscale, G Verge нужно
+                    один раз получить данные входа. Для этого включи Tailscale.
+                  </Alert>
+                )}
+                <TextField
+                  select
+                  label="Как подключаться к серверу"
+                  value={
+                    draft?.chains?.[source.uid!]
+                      ? 'vpn'
+                      : (draft?.serverModes?.[source.uid!] ?? 'auto')
+                  }
+                  disabled={busy || !draft}
+                  onChange={(event) =>
+                    setServerMode(
+                      source.uid!,
+                      event.target.value as ServerMode | 'vpn',
+                    )
+                  }
+                >
+                  {serverModes.map((mode) => (
+                    <MenuItem
+                      key={mode.value}
+                      value={mode.value}
+                      disabled={
+                        !source.internet &&
+                        mode.value !== 'auto' &&
+                        mode.value !== 'tailscale'
+                      }
+                    >
+                      {mode.label}
+                    </MenuItem>
+                  ))}
+                </TextField>
+                {draft?.chains?.[source.uid!] && (
+                  <RouteChoice
+                    label="Через какой VPN"
+                    directLabel="Напрямую"
+                    size="medium"
+                    value={draft.chains[source.uid!]}
+                    sources={data!.sources.filter((item) => !item.viaServer)}
+                    exclude={chainedThrough(source.uid!, draft.chains)}
+                    onChange={(target) =>
+                      target === 'DIRECT'
+                        ? setServerMode(source.uid!, 'internet')
+                        : change({
+                            chains: {
+                              ...draft.chains,
+                              [source.uid!]: target,
+                            },
+                          })
+                    }
+                  />
+                )}
+                <Typography variant="body2" color="text.secondary">
+                  {draft?.chains?.[source.uid!]
+                    ? 'Провайдер видит только подключение к этому VPN, а не к Tailscale и не к серверу. Сам Tailscale на Mac идет мимо G Verge.'
+                    : (draft?.serverModes?.[source.uid!] ?? 'auto') === 'auto'
+                      ? source.internet
+                        ? 'Если Tailscale выключен или заблокирован, G Verge за полминуты перейдет на вход через интернет.'
+                        : 'Пока данных входа нет, сервер работает только через Tailscale.'
+                      : (draft?.serverModes?.[source.uid!] ?? 'auto') ===
+                          'tailscale'
+                        ? 'Без Tailscale программы, выбранные для сервера, останутся без интернета.'
+                        : 'Tailscale для сервера не нужен. Если провайдер начнет блокировать вход, выбери «Через другой VPN».'}
+                </Typography>
+              </Stack>
+            ) : source.empty ? (
               <Alert
                 severity="warning"
                 sx={{ mt: 2 }}
@@ -383,7 +536,8 @@ export default function PersonalConnectionsPage() {
               </Typography>
             )}
             {(() => {
-              if (source.problem || source.empty || !data) return null
+              if (source.problem || source.empty || source.viaServer || !data)
+                return null
               const exclude = chainedThrough(source.uid!, draft?.chains)
               if (data.sources.every((item) => exclude.has(item.uid!)))
                 return null
@@ -466,9 +620,11 @@ export default function PersonalConnectionsPage() {
           <DialogContent>
             <Stack spacing={2} sx={{ pt: 1 }}>
               <Typography variant="body2">
-                {editing
-                  ? 'Вставь новую ссылку от VPN-сервиса. Программы и сайты, выбранные для этого VPN, сразу начнут работать через нее.'
-                  : 'Скопируй ссылку подписки в кабинете или боте своего VPN-сервиса. Можно использовать ту же ссылку, которую ты добавлял в Happ. Если сервис выдает файл WireGuard, выбери его вместо ссылки.'}
+                {editing?.server
+                  ? 'Обычно данные входа G Verge получает с сервера сама через Tailscale. Если это не удалось, вставь ссылку vless:// от своего сервера.'
+                  : editing
+                    ? 'Вставь новую ссылку от VPN-сервиса. Программы и сайты, выбранные для этого VPN, сразу начнут работать через нее.'
+                    : 'Скопируй ссылку подписки в кабинете или боте своего VPN-сервиса. Можно использовать ту же ссылку, которую ты добавлял в Happ. Если сервис выдает файл WireGuard, выбери его вместо ссылки.'}
               </Typography>
               {error && <Alert severity="error">{error}</Alert>}
               <TextField
@@ -508,7 +664,7 @@ export default function PersonalConnectionsPage() {
                   }
                 />
               )}
-              {!file && (
+              {!file && !editing?.server && (
                 <Button
                   startIcon={<UploadFileRounded />}
                   onClick={() => void pickFile()}

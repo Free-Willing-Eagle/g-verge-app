@@ -564,7 +564,7 @@ FunctionEnd
   !endif
   Pop $R0
   ${If} $R0 = 0
-    DetailPrint "Kill clash-verge-service.exe..."
+    DetailPrint "Stopping ${PRODUCTNAME} Service..."
     !if "${INSTALLMODE}" == "currentUser"
       nsis_tauri_utils::KillProcessCurrentUser "clash-verge-service.exe"
     !else
@@ -580,7 +580,7 @@ FunctionEnd
   !endif
   Pop $R0
   ${If} $R0 = 0
-    DetailPrint "Kill verge-mihomo-alpha.exe..."
+    DetailPrint "Stopping network core (alpha)..."
     !if "${INSTALLMODE}" == "currentUser"
       nsis_tauri_utils::KillProcessCurrentUser "verge-mihomo-alpha.exe"
     !else
@@ -596,7 +596,7 @@ FunctionEnd
   !endif
   Pop $R0
   ${If} $R0 = 0
-    DetailPrint "Kill verge-mihomo.exe..."
+    DetailPrint "Stopping network core..."
     !if "${INSTALLMODE}" == "currentUser"
       nsis_tauri_utils::KillProcessCurrentUser "verge-mihomo.exe"
     !else
@@ -612,7 +612,7 @@ FunctionEnd
   !endif
   Pop $R0
   ${If} $R0 = 0
-    DetailPrint "Kill clash-meta-alpha.exe..."
+    DetailPrint "Stopping old network core (alpha)..."
     !if "${INSTALLMODE}" == "currentUser"
       nsis_tauri_utils::KillProcessCurrentUser "clash-meta-alpha.exe"
     !else
@@ -628,7 +628,7 @@ FunctionEnd
   !endif
   Pop $R0
   ${If} $R0 = 0
-    DetailPrint "Kill clash-meta.exe..."
+    DetailPrint "Stopping old network core..."
     !if "${INSTALLMODE}" == "currentUser"
       nsis_tauri_utils::KillProcessCurrentUser "clash-meta.exe"
     !else
@@ -973,16 +973,16 @@ Section Install
   ; exactly the bytes this installer unpacked: a core swapped on disk is refused, not published.
   ; Not fatal on failure; a later elevated service install can stage the cores again.
   !ifdef MIHOMO_SHA256
-    DetailPrint "Staging verge-mihomo for ${PRODUCTNAME} Service..."
+    DetailPrint "Preparing network core for ${PRODUCTNAME} Service..."
     nsExec::ExecToLog '"$INSTDIR\resources\clash-verge-service-install.exe" --install-core "$INSTDIR\verge-mihomo.exe" --sha256 "${MIHOMO_SHA256}"'
     Pop $0
-    ${IfThen} $0 != 0 ${|} DetailPrint "Staging verge-mihomo returned $0" ${|}
+    ${IfThen} $0 != 0 ${|} DetailPrint "Preparing network core returned $0" ${|}
   !endif
   !ifdef MIHOMO_ALPHA_SHA256
-    DetailPrint "Staging verge-mihomo-alpha for ${PRODUCTNAME} Service..."
+    DetailPrint "Preparing network core (alpha) for ${PRODUCTNAME} Service..."
     nsExec::ExecToLog '"$INSTDIR\resources\clash-verge-service-install.exe" --install-core "$INSTDIR\verge-mihomo-alpha.exe" --sha256 "${MIHOMO_ALPHA_SHA256}"'
     Pop $0
-    ${IfThen} $0 != 0 ${|} DetailPrint "Staging verge-mihomo-alpha returned $0" ${|}
+    ${IfThen} $0 != 0 ${|} DetailPrint "Preparing network core (alpha) returned $0" ${|}
   !endif
 
   !insertmacro StartVergeService

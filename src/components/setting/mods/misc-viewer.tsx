@@ -87,7 +87,7 @@ export const MiscViewer = forwardRef<DialogRef>((props, ref) => {
           />
           <Select
             size="small"
-            sx={{ width: 100, '> div': { py: '7.5px' } }}
+            sx={{ minWidth: 100, '> div': { py: '7.5px' } }}
             value={values.appLogLevel}
             onChange={(e) =>
               setValues((v) => ({
@@ -225,7 +225,7 @@ export const MiscViewer = forwardRef<DialogRef>((props, ref) => {
           />
           <Select
             size="small"
-            sx={{ width: 160, '> div': { py: '7.5px' } }}
+            sx={{ minWidth: 160, '> div': { py: '7.5px' } }}
             value={values.proxyLayoutColumn}
             onChange={(e) =>
               setValues((v) => ({
@@ -251,7 +251,7 @@ export const MiscViewer = forwardRef<DialogRef>((props, ref) => {
           />
           <Select
             size="small"
-            sx={{ width: 160, '> div': { py: '7.5px' } }}
+            sx={{ minWidth: 160, '> div': { py: '7.5px' } }}
             value={values.autoLogClean}
             onChange={(e) =>
               setValues((v) => ({

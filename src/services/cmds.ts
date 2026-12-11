@@ -446,6 +446,10 @@ export const getRoutingStatus = async () => {
   return commands.getRoutingStatus()
 }
 
+export const setRoutingEnabled = async (enable: boolean) => {
+  return commands.setRoutingEnabled(enable)
+}
+
 export const getPendingFailures = async () => {
   return commands.getPendingFailures()
 }

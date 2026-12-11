@@ -12,10 +12,10 @@ notifications:
     'off': 系統代理已關閉。
   systemProxyFailed:
     title: 系統代理
-    body: 系統代理設定失敗。開啟 Clash Verge 查看原因。
+    body: 系統代理設定失敗。開啟 G Verge 查看原因。
   systemProxyGuardStopped:
     title: 系統代理守衛
-    body: 連續多次失敗後已停止守衛。開啟 Clash Verge 查看原因。
+    body: 連續多次失敗後已停止守衛。開啟 G Verge 查看原因。
   tunModeToggled:
     title: 虛擬網路介面卡模式
     'on': 虛擬網路介面卡模式已啟用。
@@ -28,15 +28,15 @@ notifications:
     body: 訂閱已啟用。
   appQuit:
     title: 即將退出
-    body: Clash Verge 即將退出。
+    body: G Verge 即將退出。
   updateReady:
-    title: Clash Verge 更新
+    title: G Verge 更新
     body: 新版本（v{version}）已下載完成，是否立即安裝？
     installNow: 立即安裝
     later: 稍後
 service:
-  adminInstallPrompt: 安裝 Clash Verge 服務需要管理員權限
-  adminUninstallPrompt: 解除安裝 Clash Verge 服務需要管理員權限
+  adminInstallPrompt: 安裝 G Verge 服務需要管理員權限
+  adminUninstallPrompt: 解除安裝 G Verge 服務需要管理員權限
 core:
   alreadyRunning: 無法啟動核心：已有核心程序正在執行。請結束相關應用程式或清理殘留程序後重試。若仍無法解決，請重新啟動電腦。
 launchGuard:
@@ -59,34 +59,3 @@ launchGuard:
   cancel: 取消
   move: 移動
   ok: 好
-tray:
-  dashboard: 儀表板
-  ruleMode: 規則模式
-  globalMode: 全域模式
-  directMode: 直連模式
-  outboundModes: 出站模式
-  rule: 規則
-  direct: 直連
-  global: 全域
-  profiles: 訂閱
-  proxies: 代理
-  systemProxy: 系統代理
-  tunMode: 虛擬網路介面卡模式
-  closeAllConnections: 關閉所有連線
-  lightweightMode: 輕量模式
-  copyEnv: 複製環境變數
-  confDir: 設定目錄
-  coreDir: 核心目錄
-  logsDir: 日誌目錄
-  openDir: 開啟目錄
-  appLog: 應用程式日誌
-  coreLog: 核心日誌
-  restartClash: 重新啟動 Clash 核心
-  restartApp: 重新啟動應用程式
-  vergeVersion: Verge 版本
-  more: 更多
-  exit: 離開
-  tooltip:
-    systemProxy: 系統代理
-    tun: 虛擬網路介面卡
-    profile: 訂閱

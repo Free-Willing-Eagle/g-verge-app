@@ -5,7 +5,6 @@ import {
 import {
   Box,
   Button,
-  Chip,
   CircularProgress,
   List,
   ListItemButton,
@@ -26,12 +25,10 @@ import { showNotice } from '@/services/notice-service'
 
 const VALID_CORE = [
   {
-    name: 'Mihomo',
     core: 'verge-mihomo',
     chipKey: 'settings.modals.clashCore.variants.release',
   },
   {
-    name: 'Mihomo Alpha',
     core: 'verge-mihomo-alpha',
     chipKey: 'settings.modals.clashCore.variants.alpha',
   },
@@ -178,11 +175,9 @@ export function ClashCoreViewer({ ref }: { ref?: Ref<DialogRef> }) {
             onClick={() => onCoreChange(each.core)}
             disabled={changingCore !== null || restarting || upgrading}
           >
-            <ListItemText primary={each.name} secondary={`/${each.core}`} />
-            {changingCore === each.core ? (
+            <ListItemText primary={t(each.chipKey)} />
+            {changingCore === each.core && (
               <CircularProgress size={20} sx={{ mr: 1 }} />
-            ) : (
-              <Chip label={t(each.chipKey)} size="small" />
             )}
           </ListItemButton>
         ))}

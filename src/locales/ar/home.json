@@ -19,7 +19,7 @@
         "traffic": "Traffic Stats Card",
         "tests": "Website Tests Card",
         "ip": "IP Information Card",
-        "clashInfo": "Clash Info Cards",
+        "clashInfo": "بطاقات معلومات نواة الشبكة",
         "systemInfo": "System Info Cards"
       },
       "title": "Home Settings"
@@ -41,7 +41,7 @@
       }
     },
     "clashInfo": {
-      "title": "Clash Info",
+      "title": "معلومات نواة الشبكة",
       "fields": {
         "coreVersion": "Core Version",
         "systemProxyAddress": "System Proxy Address",
@@ -57,7 +57,7 @@
         "autoLaunch": "إطلاق تلقائي",
         "runningMode": "Running Mode",
         "lastCheckUpdate": "Last Check Update",
-        "vergeVersion": "إصدار Verge"
+        "vergeVersion": "إصدار G Verge"
       },
       "actions": {
         "settings": "الإعدادات"

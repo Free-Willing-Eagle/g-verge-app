@@ -8,6 +8,12 @@ pub struct UnlockItem {
     pub status: String,
     pub region: Option<String>,
     pub check_time: Option<String>,
+    /// Section on the Test page.
+    #[serde(default)]
+    pub group: String,
+    /// Code explaining a failed or uncertain result.
+    #[serde(default)]
+    pub reason: Option<String>,
 }
 
 impl UnlockItem {
@@ -17,6 +23,8 @@ impl UnlockItem {
             status: status.into(),
             region,
             check_time: Some(get_local_date_string()),
+            group: String::new(),
+            reason: None,
         }
     }
 
@@ -35,6 +43,8 @@ impl UnlockItem {
             status: "Pending".to_string(),
             region: None,
             check_time: None,
+            group: String::new(),
+            reason: None,
         }
     }
 }

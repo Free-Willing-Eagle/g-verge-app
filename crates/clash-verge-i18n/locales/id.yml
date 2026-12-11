@@ -12,10 +12,10 @@ notifications:
     'off': System proxy has been disabled.
   systemProxyFailed:
     title: Proxy Sistem
-    body: Proxy sistem tidak dapat diatur. Buka Clash Verge untuk melihat alasannya.
+    body: Proxy sistem tidak dapat diatur. Buka G Verge untuk melihat alasannya.
   systemProxyGuardStopped:
     title: Penjaga Proxy Sistem
-    body: Berhenti setelah gagal beberapa kali berturut-turut. Buka Clash Verge untuk melihat alasannya.
+    body: Berhenti setelah gagal beberapa kali berturut-turut. Buka G Verge untuk melihat alasannya.
   tunModeToggled:
     title: Mode TUN
     'on': TUN mode has been enabled.
@@ -28,15 +28,15 @@ notifications:
     body: Profil diaktifkan kembali.
   appQuit:
     title: Akan Keluar
-    body: Clash Verge akan keluar.
+    body: G Verge akan keluar.
   updateReady:
-    title: Clash Verge Update
+    title: G Verge Update
     body: A new version (v{version}) has been downloaded and is ready to install.
     installNow: Install Now
     later: Later
 service:
-  adminInstallPrompt: Menginstal layanan Clash Verge memerlukan hak administrator.
-  adminUninstallPrompt: Menghapus instalasi layanan Clash Verge memerlukan hak administrator.
+  adminInstallPrompt: Menginstal layanan G Verge memerlukan hak administrator.
+  adminUninstallPrompt: Menghapus instalasi layanan G Verge memerlukan hak administrator.
 core:
   alreadyRunning: 'Tidak dapat memulai inti: proses inti sudah berjalan. Tutup aplikasi terkait atau hentikan proses yang tersisa, lalu coba lagi. Jika masalah berlanjut, mulai ulang komputer.'
 launchGuard:
@@ -59,34 +59,3 @@ launchGuard:
   cancel: Batal
   move: Pindahkan
   ok: OK
-tray:
-  dashboard: Dasbor
-  ruleMode: Mode Aturan
-  globalMode: Mode Global
-  directMode: Mode Langsung
-  outboundModes: Mode Keluar
-  rule: Aturan
-  direct: Langsung
-  global: Global
-  profiles: Profil
-  proxies: Proksi
-  systemProxy: Proksi Sistem
-  tunMode: Mode TUN
-  closeAllConnections: Tutup Semua Koneksi
-  lightweightMode: Mode Ringan
-  copyEnv: Salin Variabel Lingkungan
-  confDir: Direktori Konfigurasi
-  coreDir: Direktori Core
-  logsDir: Direktori Log
-  openDir: Buka Direktori
-  appLog: Log Aplikasi
-  coreLog: Log Core
-  restartClash: Mulai Ulang Core Clash
-  restartApp: Mulai Ulang Aplikasi
-  vergeVersion: Versi Verge
-  more: Lainnya
-  exit: Keluar
-  tooltip:
-    systemProxy: Proksi Sistem
-    tun: TUN
-    profile: Profil

@@ -1589,6 +1589,7 @@ export interface TranslationResources {
           noDisney: string
           originalsOnly: string
           pending: string
+          risky: string
           unsupportedRegion: string
           yes: string
         }
@@ -1599,9 +1600,29 @@ export interface TranslationResources {
             testing: string
           }
           empty: string
+          groups: {
+            ai: string
+            ai_china: string
+            china: string
+            media: string
+            russia: string
+            social: string
+            web: string
+          }
+          hint: string
           messages: {
             detectionFailedWithName: string
             detectionTimeout: string
+          }
+          reasons: {
+            connect: string
+            forbidden: string
+            http: string
+            legal: string
+            network: string
+            redirect: string
+            region_unknown: string
+            timeout: string
           }
           title: string
         }

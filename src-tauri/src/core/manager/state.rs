@@ -110,7 +110,7 @@ where
 {
     let attempts = NonZeroUsize::new(max_attempts)
         .context("sidecar readiness was configured with no attempts")
-        .context("Mihomo API did not become ready")?;
+        .context("Core API did not become ready")?;
     retry(RetryPolicy::fixed(attempts, retry_delay), |attempt| {
         let future = probe();
         async move {
@@ -127,7 +127,7 @@ where
         }
     })
     .await
-    .context("Mihomo API did not become ready")
+    .context("Core API did not become ready")
 }
 
 fn should_clear_terminated_sidecar(running_mode: &RunningMode, current_pid: Option<u32>, terminated_pid: u32) -> bool {
@@ -287,7 +287,7 @@ impl CoreManager {
                 handle::Handle::mihomo().get_version().await
             })
             .await
-            .context("Mihomo readiness probe timed out")??;
+            .context("Core readiness probe timed out")??;
             Ok(())
         })
         .await;

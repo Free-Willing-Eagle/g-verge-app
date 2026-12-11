@@ -1,5 +1,6 @@
 import { open } from '@tauri-apps/plugin-dialog'
 import { readFile } from '@tauri-apps/plugin-fs'
+import { fetch } from '@tauri-apps/plugin-http'
 import { dump, load } from 'js-yaml'
 import {
   closeAllConnections,
@@ -23,8 +24,10 @@ import parseUri from '@/utils/uri-parser'
 import {
   compileWorkspace,
   emptyWorkspace,
+  inTailscaleRange,
   noLinkKey,
   readConnection,
+  serverConnection,
   targetSource,
   workspaceDescription,
   workspaceKey,
@@ -38,11 +41,6 @@ import {
 } from './subscription'
 
 const serverExitDescription = 'g-verge:tailscale-exit'
-
-const inTailscaleRange = (ip: string) => {
-  const [a, b] = ip.split('.').map(Number)
-  return a === 100 && b >= 64 && b <= 127
-}
 
 /** macOS numbers utun devices at connect time, so the name is looked up on every save. */
 export async function findTailscaleInterface() {
@@ -96,15 +94,18 @@ export async function loadWorkspace() {
           const viaServer = item.desc === serverExitDescription
           try {
             const content = parseProfile(await readProfileFile(item.uid!))
+            const proxies = (
+              Array.isArray(content.proxies) ? content.proxies : []
+            ) as Record<string, unknown>[]
             return {
               uid: item.uid,
               name: item.name,
               viaServer,
-              nodes: Array.isArray(content.proxies)
-                ? content.proxies.map((node: Record<string, unknown>) =>
-                    String(node.name),
-                  )
-                : [],
+              // The server's ways in are chosen by its mode, not offered as countries.
+              nodes: viaServer ? [] : proxies.map((node) => String(node.name)),
+              internet:
+                viaServer &&
+                proxies.some((node) => !inTailscaleRange(String(node.server))),
               subscription: !!content[subscriptionKey],
               empty: !!content[noLinkKey],
               problem: false,
@@ -115,6 +116,7 @@ export async function loadWorkspace() {
               name: item.name,
               viaServer,
               nodes: [],
+              internet: false,
               subscription: false,
               empty: false,
               problem: true,
@@ -152,11 +154,16 @@ export async function applyWorkspace(workspace: Workspace) {
             ...(workspace.siteLists ?? []).map((list) => list.target),
             ...Object.values(workspace.chains ?? {}),
           ].some((target) => targetSource(target) === id)
-          if (used && !tailscale)
-            throw new Error(
-              `${connection.name}: Tailscale на этом компьютере не подключен. Включи Tailscale и сохрани выбор заново.`,
-            )
-          return { ...connection, bindInterface: tailscale ?? undefined }
+          const mode = workspace.chains?.[id]
+            ? 'vpn'
+            : (workspace.serverModes?.[id] ?? 'auto')
+          try {
+            return serverConnection(connection, mode, tailscale)
+          } catch (error) {
+            if (used) throw error
+            // Nothing uses the server now, so it waits without a way in instead of blocking the save.
+            return { ...connection, proxies: [] }
+          }
         }),
       )
       const config = compileWorkspace(workspace, connections)
@@ -213,7 +220,7 @@ export async function applyWorkspace(workspace: Workspace) {
         ['getProfiles'],
         ['personal-routing-workspace'],
         ['getRuntimeConfig'],
-        ['personal-routing-status'],
+        ['personal-routing-extras'],
       ],
     },
   )
@@ -254,6 +261,62 @@ export async function addServerExit(name: string, host: string, port: number) {
       revalidate: [['getProfiles'], ['personal-routing-workspace']],
     },
   )
+}
+
+const internetNodeName = 'Через интернет'
+
+async function saveServerEntry(uid: string, entry: object) {
+  const content = parseProfile(await readProfileFile(uid))
+  const proxies = (content.proxies ?? []) as Record<string, unknown>[]
+  const tailscale = proxies.filter((node) =>
+    inTailscaleRange(String(node.server)),
+  )
+  if (!tailscale.length) throw new Error('Не удалось прочитать сервер.')
+  const updated = dump(
+    {
+      ...content,
+      proxies: [...tailscale, { ...entry, name: internetNodeName }],
+    },
+    { noRefs: true, lineWidth: -1 },
+  )
+  if (!(await saveProfileFile(uid, updated)))
+    throw new Error('Не удалось сохранить данные входа. Прежние остались.')
+}
+
+/**
+ * The server hands its public entry link to devices in the owner's Tailscale network
+ * (server/tailscale-exit/link-server.py), so the owner never copies it by hand.
+ */
+export async function fetchServerEntry(uid: string) {
+  return mutate(async () => {
+    const content = parseProfile(await readProfileFile(uid))
+    const host = ((content.proxies ?? []) as Record<string, unknown>[])
+      .map((node) => String(node.server))
+      .find(inTailscaleRange)
+    if (!host) throw new Error('Не удалось прочитать сервер.')
+    let link = ''
+    try {
+      const response = await fetch(`http://${host}:1081/g-verge-link`, {
+        method: 'GET',
+        connectTimeout: 8000,
+      })
+      if (response.ok) link = (await response.text()).trim()
+    } catch {}
+    if (!link)
+      throw new Error(
+        'Сервер не отдал данные входа. Проверь, что Tailscale подключен, и повтори. Можно вставить ссылку вручную через «Изменить».',
+      )
+    await saveServerEntry(uid, parseUri(link))
+  }, vpnRevalidate)
+}
+
+/** Renames the server and, with a pasted link, replaces only its way in through the internet. */
+export async function editServer(uid: string, name: string, link: string) {
+  return mutate(async () => {
+    await checkVpnName(name, uid)
+    if (link.trim()) await saveServerEntry(uid, parseUri(link.trim()))
+    await patchProfile(uid, { name: name.trim() })
+  }, vpnRevalidate)
 }
 
 export async function removeConnection(uid: string, workspace: Workspace) {

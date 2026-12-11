@@ -55,7 +55,27 @@
         "detectionFailedWithName": "Falha na detecção de {{name}}",
         "detectionTimeout": "Tempo limite da detecção esgotado ou falhou"
       },
-      "title": "Teste de desbloqueio"
+      "title": "Teste de desbloqueio",
+      "hint": "Checks go through G Verge: rules from Sites apply, other sites use the common connection.",
+      "groups": {
+        "ai": "AI assistants",
+        "ai_china": "Chinese AI assistants",
+        "social": "Social networks and messengers",
+        "china": "Chinese services",
+        "media": "Video and music",
+        "web": "Other popular services",
+        "russia": "Russian services"
+      },
+      "reasons": {
+        "timeout": "The site did not answer in time. This usually means it is blocked or the connection is slow.",
+        "connect": "Could not connect to the site. It may be blocked, or the chosen connection is not working.",
+        "redirect": "The site keeps redirecting to other addresses.",
+        "network": "The connection dropped while loading the page.",
+        "http": "The site answered with error {{code}}. Most likely a problem on the site side.",
+        "forbidden": "The site refused access (code 403). Sites usually do this to block a country, sometimes to block automated checks.",
+        "legal": "The site is closed in this country (code 451).",
+        "region_unknown": "The site opens, but whether the service works in this country could not be determined."
+      }
     }
   }
 }

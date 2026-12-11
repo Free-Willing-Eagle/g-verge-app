@@ -28,6 +28,7 @@ pub fn builder() -> tauri_specta::Builder<tauri::Wry> {
             cmd::upgrade_clash_core,
             cmd::get_runtime_state,
             cmd::get_routing_status,
+            cmd::set_routing_enabled,
             cmd::get_pending_failures,
             cmd::get_sidecar_failure,
             cmd::entry_lightweight_mode,

@@ -1,4 +1,3 @@
-import { useVerge } from '@/hooks/use-verge'
 import type { RoutingState } from '@/services/bindings'
 import {
   getRoutingStatus,
@@ -25,12 +24,10 @@ const texts: Record<RoutingState, { title: string; detail: string }> = {
   },
 }
 
-/** The app checks the state in the background, so the window and the tray icon read the same answer. */
-async function checkRouting() {
-  const state = await getRoutingStatus()
-  if (state !== 'on') return { state, tailscaleMoved: false, dnsLeak: false }
+/** Only for the hints under the button; the color never depends on them. */
+async function checkExtras() {
   const [config, tailscale, dnsLeak] = await Promise.all([
-    getRuntimeConfig(),
+    getRuntimeConfig().catch(() => null),
     findTailscaleInterface().catch(() => null),
     tailscaleTakesDns().catch(() => false),
   ])
@@ -40,28 +37,34 @@ async function checkRouting() {
     .map((proxy) => proxy['interface-name'])
     .filter((name): name is string => typeof name === 'string')
   return {
-    state,
     tailscaleMoved: !!tailscale && bound.some((name) => name !== tailscale),
     dnsLeak,
   }
 }
 
+/**
+ * The app decides the state and pushes every change to the tray and to this window at once
+ * (verge://routing-status-changed), so the window shows exactly what the tray icon shows.
+ */
 export function useRoutingStatus() {
-  const { verge } = useVerge()
-  const requested = verge?.enable_tun_mode ?? false
-  const { data } = useQuery({
-    queryKey: ['personal-routing-status'],
-    enabled: requested,
-    queryFn: checkRouting,
-    refetchInterval: 3000,
+  const { data: state = 'off' } = useQuery({
+    queryKey: ['routing-status'],
+    queryFn: getRoutingStatus,
+    // Only a safety net for a missed event, e.g. while the window was hidden.
+    refetchInterval: 5000,
+    refetchOnWindowFocus: true,
+  })
+  const { data: extras } = useQuery({
+    queryKey: ['personal-routing-extras'],
+    enabled: state === 'on',
+    queryFn: checkExtras,
+    refetchInterval: 5000,
     retry: false,
   })
-  const state: RoutingState = requested ? (data?.state ?? 'checking') : 'off'
-  const extras = state === 'on' && data ? data : null
   return {
     state,
     ...texts[state],
-    tailscaleMoved: extras?.tailscaleMoved ?? false,
-    dnsLeak: extras?.dnsLeak ?? false,
+    tailscaleMoved: state === 'on' && !!extras?.tailscaleMoved,
+    dnsLeak: state === 'on' && !!extras?.dnsLeak,
   }
 }

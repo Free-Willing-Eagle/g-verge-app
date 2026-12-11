@@ -16,7 +16,13 @@ pub struct SilentUpdater {
     update_ready: AtomicBool,
     manual_cancel: Mutex<Option<CancellationToken>>,
     background_cancel: Mutex<Option<CancellationToken>>,
+    /// The newer version the tray menu offers, so opening the menu never waits for the network.
+    available: Mutex<Option<String>>,
+    tray_installing: AtomicBool,
 }
+
+// Same pace as the window's check in src/hooks/use-app-update.ts.
+const TRAY_CHECK_INTERVAL: Duration = Duration::from_secs(6 * 60 * 60);
 
 #[derive(Serialize, specta::Type)]
 #[serde(rename_all = "snake_case")]
@@ -34,6 +40,8 @@ impl SilentUpdater {
             update_ready: AtomicBool::new(false),
             manual_cancel: Mutex::new(None),
             background_cancel: Mutex::new(None),
+            available: Mutex::new(None),
+            tray_installing: AtomicBool::new(false),
         }
     }
 
@@ -668,3 +676,77 @@ impl SilentUpdater {
         }
     }
 }
+
+impl SilentUpdater {
+    pub fn available_version(&self) -> Option<String> {
+        self.available.lock().clone()
+    }
+
+    pub fn is_tray_installing(&self) -> bool {
+        self.tray_installing.load(Ordering::Acquire)
+    }
+
+    /// A failed check keeps the last answer: a short network outage should not hide a known update.
+    async fn refresh_available(&self, app_handle: &tauri::AppHandle) {
+        let version = match Self::check(app_handle).await {
+            Ok(update) => update.map(|update| update.version),
+            Err(e) => {
+                logging!(warn, Type::System, "Tray update check failed: {e}");
+                return;
+            }
+        };
+        let changed = *self.available.lock() != version;
+        if changed {
+            *self.available.lock() = version;
+            if let Err(e) = super::tray::Tray::global().update_menu().await {
+                logging!(warn, Type::System, "Tray menu refresh after update check failed: {e}");
+            }
+        }
+    }
+
+    pub async fn start_tray_check(&self, app_handle: tauri::AppHandle) {
+        loop {
+            self.refresh_available(&app_handle).await;
+            tokio::time::sleep(TRAY_CHECK_INTERVAL).await;
+        }
+    }
+
+    /// The tray's «Обновить до …»: the same install as the window button, then a restart into the new version.
+    pub async fn install_from_tray(&self, app_handle: &tauri::AppHandle) {
+        let Some(version) = self.available_version() else {
+            return;
+        };
+        if self.tray_installing.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        Self::refresh_tray_menu().await;
+        let outcome = self.install_update(app_handle, &version, |_| {}).await;
+        self.tray_installing.store(false, Ordering::Release);
+        match outcome {
+            Ok(InstallUpdateOutcome::Installed) => {
+                crate::feat::restart_app().await;
+                return;
+            }
+            Ok(InstallUpdateOutcome::UpdateChanged) => self.refresh_available(app_handle).await,
+            Ok(InstallUpdateOutcome::Cancelled) => {}
+            Err(e) => {
+                logging!(error, Type::System, "Tray update to v{version} failed: {e:#}");
+                super::notify::desktop::notify_text("G Verge не обновилась", TRAY_UPDATE_FAILED);
+            }
+        }
+        Self::refresh_tray_menu().await;
+    }
+
+    async fn refresh_tray_menu() {
+        if let Err(e) = super::tray::Tray::global().update_menu().await {
+            logging!(warn, Type::System, "Tray menu refresh failed: {e}");
+        }
+    }
+}
+
+// Same wording as the window button in src/pages/personal-preferences.tsx.
+#[cfg(target_os = "windows")]
+const TRAY_UPDATE_FAILED: &str = "Не удалось установить обновление. Проверь интернет и повтори.";
+#[cfg(not(target_os = "windows"))]
+const TRAY_UPDATE_FAILED: &str =
+    "Не удалось установить обновление. Проверь, что G Verge лежит в папке «Программы», и повтори.";
