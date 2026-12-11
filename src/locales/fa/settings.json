@@ -161,15 +161,9 @@
         "actions": {
           "browse": "مرور کردن"
         },
-        "trayOptions": {
-          "showMainWindow": "نمایش پنجره اصلی",
-          "showTrayMenu": "Show Tray Menu",
-          "disable": "غیرفعال کردن"
-        },
         "fields": {
           "language": "زبان",
           "themeMode": "حالت تم",
-          "trayClickEvent": "رویداد کلیک در سینی سیستم",
           "copyEnvType": "کپی نوع محیط",
           "startPage": "صفحه شروع",
           "startupScript": "اسکریپت راه‌اندازی",

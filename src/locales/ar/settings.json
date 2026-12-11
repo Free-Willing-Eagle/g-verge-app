@@ -161,15 +161,9 @@
         "actions": {
           "browse": "استعراض"
         },
-        "trayOptions": {
-          "showMainWindow": "إظهار النافذة الرئيسية",
-          "showTrayMenu": "Show Tray Menu",
-          "disable": "تعطيل"
-        },
         "fields": {
           "language": "اللغة",
           "themeMode": "وضع السمة",
-          "trayClickEvent": "حدث النقر على الأيقونة في شريط المهام",
           "copyEnvType": "نسخ نوع البيئة",
           "startPage": "صفحة البدء",
           "startupScript": "سكريبت بدء التشغيل",

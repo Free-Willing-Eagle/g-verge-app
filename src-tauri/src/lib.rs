@@ -350,6 +350,7 @@ pub fn run() -> std::process::ExitCode {
         #[cfg(target_os = "macos")]
         pub fn handle_window_destroyed() {
             use crate::core::hotkey::SystemHotkey;
+            WindowManager::sync_activation_policy();
             AsyncHandler::spawn(move || async move {
                 let _ = hotkey::Hotkey::global().unregister_system_hotkey(SystemHotkey::CmdQ);
                 let _ = hotkey::Hotkey::global().unregister_system_hotkey(SystemHotkey::CmdW);

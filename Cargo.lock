@@ -1089,6 +1089,7 @@ dependencies = [
  "async-trait",
  "backon",
  "base64 0.23.1",
+ "block2",
  "boa_engine",
  "bytes",
  "chrono",

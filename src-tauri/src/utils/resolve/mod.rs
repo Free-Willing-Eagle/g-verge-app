@@ -237,6 +237,10 @@ async fn init_window() {
 
 #[cfg(target_os = "macos")]
 async fn resolve_dock_show() {
+    logging_error!(
+        Type::Setup,
+        Handle::app_handle().run_on_main_thread(WindowManager::follow_active_space)
+    );
     let is_silent_start = Config::verge().await.data_arc().enable_silent_start.unwrap_or(false)
         || crate::core::connection_watch::launched_hidden();
     if is_silent_start {

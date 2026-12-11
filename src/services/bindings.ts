@@ -389,7 +389,6 @@ export type IVerge_Deserialize = {
   language?: string | null
   /**  `light` or `dark` or `system` */
   theme_mode?: string | null
-  tray_event?: string | null
   env_type?: string | null
   start_page?: string | null
   startup_script?: string | null
@@ -479,7 +478,6 @@ export type IVerge_Serialize = {
   language: string | null
   /**  `light` or `dark` or `system` */
   theme_mode: string | null
-  tray_event: string | null
   env_type: string | null
   start_page: string | null
   startup_script: string | null

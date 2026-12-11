@@ -161,15 +161,9 @@
         "actions": {
           "browse": "浏览"
         },
-        "trayOptions": {
-          "showMainWindow": "显示主窗口",
-          "showTrayMenu": "显示托盘菜单",
-          "disable": "禁用"
-        },
         "fields": {
           "language": "语言设置",
           "themeMode": "主题模式",
-          "trayClickEvent": "托盘点击事件",
           "copyEnvType": "复制环境变量类型",
           "startPage": "启动页面",
           "startupScript": "启动脚本",

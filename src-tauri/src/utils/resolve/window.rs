@@ -97,6 +97,8 @@ pub async fn build_new_window() -> Result<WebviewWindow, String> {
 
         logging_error!(Type::Window, window.show());
         logging_error!(Type::Window, window.set_focus());
+        #[cfg(target_os = "macos")]
+        crate::utils::window_manager::WindowManager::sync_activation_policy();
     });
 
     if let Some(theme) = resolved_theme {

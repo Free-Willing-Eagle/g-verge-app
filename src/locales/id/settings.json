@@ -161,15 +161,9 @@
         "actions": {
           "browse": "Jelajahi"
         },
-        "trayOptions": {
-          "showMainWindow": "Tampilkan Jendela Utama",
-          "showTrayMenu": "Show Tray Menu",
-          "disable": "Nonaktifkan"
-        },
         "fields": {
           "language": "Bahasa",
           "themeMode": "Mode Tema",
-          "trayClickEvent": "Acara Klik Tray",
           "copyEnvType": "Salin Jenis Env",
           "startPage": "Halaman Mulai",
           "startupScript": "Skrip Startup",

@@ -161,15 +161,9 @@
         "actions": {
           "browse": "Durchsuchen"
         },
-        "trayOptions": {
-          "showMainWindow": "Hauptfenster anzeigen",
-          "showTrayMenu": "Tray-Menü anzeigen",
-          "disable": "Deaktivieren"
-        },
         "fields": {
           "language": "Spracheinstellungen",
           "themeMode": "Thema",
-          "trayClickEvent": "Tray-Klickereignis",
           "copyEnvType": "Umgebungsvariablentyp kopieren",
           "startPage": "Startseite",
           "startupScript": "Startskript",

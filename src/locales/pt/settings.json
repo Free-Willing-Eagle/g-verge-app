@@ -161,15 +161,9 @@
         "actions": {
           "browse": "Procurar"
         },
-        "trayOptions": {
-          "showMainWindow": "Abrir Janela",
-          "showTrayMenu": "Abrir Menu",
-          "disable": "Desativar"
-        },
         "fields": {
           "language": "Idioma",
           "themeMode": "Modo do Tema",
-          "trayClickEvent": "Ação de Clique na Bandeja",
           "copyEnvType": "Tipo de Env ao Copiar",
           "startPage": "Página Inicial",
           "startupScript": "Script de Inicialização",

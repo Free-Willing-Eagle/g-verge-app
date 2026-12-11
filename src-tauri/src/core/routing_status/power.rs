@@ -29,6 +29,8 @@ const SERVICE_REFUSED: &str =
 const SERVICE_REFUSED: &str =
     "macOS не разрешила G Verge управлять подключениями. Включи еще раз и подтверди запрос macOS паролем.";
 
+pub const ALREADY_SWITCHING: &str = "G Verge уже переключается. Подожди несколько секунд.";
+
 pub const NOT_SET_UP: &str = "Сначала добавь VPN в разделе «Мои VPN» и нажми «Сохранить выбор».";
 
 /// The state a running switch is heading to, so the tray can show it in progress.
@@ -41,7 +43,7 @@ pub fn switching() -> Option<bool> {
 /// Errors are sentences for the owner; the caller shows them where the click happened.
 pub async fn set_enabled(enable: bool) -> Result<(), String> {
     if SWITCHING.swap(true, Ordering::AcqRel) {
-        return Err("G Verge уже переключается. Подожди несколько секунд.".into());
+        return Err(ALREADY_SWITCHING.into());
     }
     TARGET.store(enable, Ordering::Release);
     super::publish().await;

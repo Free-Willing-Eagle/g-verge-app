@@ -161,15 +161,9 @@
         "actions": {
           "browse": "찾아보기"
         },
-        "trayOptions": {
-          "showMainWindow": "메인 창 표시",
-          "showTrayMenu": "트레이 메뉴 표시",
-          "disable": "비활성화"
-        },
         "fields": {
           "language": "언어",
           "themeMode": "테마 모드",
-          "trayClickEvent": "트레이 클릭 이벤트",
           "copyEnvType": "환경 유형 복사",
           "startPage": "시작 페이지",
           "startupScript": "시작 스크립트",

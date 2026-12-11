@@ -161,15 +161,9 @@
         "actions": {
           "browse": "Просмотреть"
         },
-        "trayOptions": {
-          "showMainWindow": "Показать главное окно",
-          "showTrayMenu": "Показать меню в трее",
-          "disable": "Отключить"
-        },
         "fields": {
           "language": "Язык",
           "themeMode": "Цветовая тема",
-          "trayClickEvent": "Событие при щелчке по иконке в трее",
           "copyEnvType": "Скопировать тип Env",
           "startPage": "Главная страница",
           "startupScript": "Скрипт запуска",

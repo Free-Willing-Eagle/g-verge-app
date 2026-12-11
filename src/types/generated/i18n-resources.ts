@@ -735,14 +735,8 @@ export interface TranslationResources {
               startupScript: string
               themeMode: string
               themeSetting: string
-              trayClickEvent: string
             }
             title: string
-            trayOptions: {
-              disable: string
-              showMainWindow: string
-              showTrayMenu: string
-            }
           }
           layout: {
             fields: {

@@ -60,6 +60,58 @@ impl WindowManager {
         handle::Handle::global().set_activation_policy_regular();
     }
 
+    /// AppKit keeps a regular app's menus off another app's full-screen Space, and a policy changed during
+    /// the click comes too late, so G Verge is a regular app only while its window is on the current Space.
+    /// A full-screen window keeps the regular policy wherever it is: without it the window loses its controls.
+    #[cfg(target_os = "macos")]
+    pub fn sync_activation_policy() {
+        let app_handle = handle::Handle::app_handle();
+        let result = app_handle.run_on_main_thread(|| {
+            if handle::Handle::global().is_exiting() {
+                return;
+            }
+            let needs_dock = Self::get_main_window().is_some_and(|window| {
+                window.is_visible().unwrap_or(false)
+                    && (window.is_fullscreen().unwrap_or(false)
+                        || window.ns_window().is_ok_and(|ns_window| {
+                            // SAFETY: tauri hands out the live NSWindow of this webview window, read on the main thread.
+                            unsafe { &*ns_window.cast::<objc2_app_kit::NSWindow>() }.isOnActiveSpace()
+                        }))
+            });
+            if needs_dock {
+                handle::Handle::global().set_activation_policy_regular();
+            } else {
+                handle::Handle::global().set_activation_policy_accessory();
+            }
+        });
+        if let Err(e) = result {
+            logging!(warn, Type::Window, "activation policy sync failed: {}", e);
+        }
+    }
+
+    /// Re-checks the policy on every Space switch: the window may have been left on another Space.
+    #[cfg(target_os = "macos")]
+    pub fn follow_active_space() {
+        use objc2_app_kit::{NSWorkspace, NSWorkspaceActiveSpaceDidChangeNotification};
+        use objc2_foundation::{NSNotification, NSOperationQueue};
+        use std::ptr::NonNull;
+
+        let block = block2::RcBlock::new(|_: NonNull<NSNotification>| Self::sync_activation_policy());
+        let center = NSWorkspace::sharedWorkspace().notificationCenter();
+        let main_queue = NSOperationQueue::mainQueue();
+        // SAFETY: the name is an AppKit constant and the block only schedules work on the main thread.
+        let observer = unsafe {
+            center.addObserverForName_object_queue_usingBlock(
+                Some(NSWorkspaceActiveSpaceDidChangeNotification),
+                None,
+                Some(&main_queue),
+                &block,
+            )
+        };
+        // Observes for the life of the app.
+        std::mem::forget(observer);
+    }
+
     /// Ordering out a native-fullscreen window leaves an empty Space behind and a window the app
     /// can no longer control, so leave fullscreen first and hide once the animation is over.
     #[cfg(target_os = "macos")]
@@ -80,6 +132,7 @@ impl WindowManager {
         if let Err(e) = window.hide() {
             logging!(warn, Type::Window, "隐藏窗口失败: {}", e);
         }
+        Self::sync_activation_policy();
     }
 
     fn get_main_window_with_state() -> (Option<WebviewWindow<Wry>>, WindowState) {

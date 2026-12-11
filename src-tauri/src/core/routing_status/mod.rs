@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use clash_verge_logging::logging_error;
 use parking_lot::Mutex;
 
-pub use power::{NOT_SET_UP, set_enabled, switching};
+pub use power::{ALREADY_SWITCHING, NOT_SET_UP, set_enabled, switching};
 pub use tracker::RoutingState;
 use tracker::Tracker;
 

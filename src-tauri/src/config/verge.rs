@@ -29,8 +29,6 @@ pub struct IVerge {
     #[specta(type = Option<std::string::String>)]
     pub theme_mode: Option<String>,
     #[specta(type = Option<std::string::String>)]
-    pub tray_event: Option<String>,
-    #[specta(type = Option<std::string::String>)]
     pub env_type: Option<String>,
     #[specta(type = Option<std::string::String>)]
     pub start_page: Option<String>,
@@ -438,7 +436,6 @@ impl IVerge {
 
         patch_opt_field!(self, patch, language);
         patch_opt_field!(self, patch, theme_mode);
-        patch_opt_field!(self, patch, tray_event);
         patch_opt_field!(self, patch, env_type);
         patch_opt_field!(self, patch, start_page);
         patch_opt_field!(self, patch, startup_script);

@@ -161,15 +161,9 @@
         "actions": {
           "browse": "参照"
         },
-        "trayOptions": {
-          "showMainWindow": "メインウィンドウを表示",
-          "showTrayMenu": "トレイメニューを表示",
-          "disable": "無効にする"
-        },
         "fields": {
           "language": "言語設定",
           "themeMode": "テーマモード",
-          "trayClickEvent": "トレイアイコンクリックイベント",
           "copyEnvType": "環境変数タイプをコピー",
           "startPage": "起動ページ",
           "startupScript": "起動スクリプト",

@@ -1,7 +1,6 @@
 use crate::config::IVerge;
 use crate::core::lightweight;
 use crate::core::routing_status::{self, RoutingState};
-use crate::core::tray::menu_def::TrayAction;
 use crate::process::AsyncHandler;
 use crate::singleton;
 use crate::utils::window_manager::WindowManager;
@@ -126,25 +125,6 @@ impl Tray {
         Ok(())
     }
 
-    pub async fn update_click_behavior(&self) -> Result<()> {
-        if handle::Handle::global().is_exiting() {
-            logging!(debug, Type::Tray, "应用正在退出，跳过托盘点击行为更新");
-            return Ok(());
-        }
-
-        let app_handle = handle::Handle::app_handle();
-        let tray_event = { Config::verge().await.latest_arc().tray_event.clone() };
-        let tray_event = TrayAction::from(tray_event.as_deref().unwrap_or("main_window"));
-        let tray = app_handle
-            .tray_by_id(TRAY_ID)
-            .ok_or_else(|| anyhow::anyhow!("Failed to get main tray"))?;
-        match tray_event {
-            TrayAction::TrayMenu => tray.set_show_menu_on_left_click(true)?,
-            _ => tray.set_show_menu_on_left_click(false)?,
-        }
-        Ok(())
-    }
-
     pub async fn update_menu(&self) -> Result<()> {
         if handle::Handle::global().is_exiting() {
             logging!(debug, Type::Tray, "应用正在退出，跳过托盘菜单更新");
@@ -250,25 +230,18 @@ impl Tray {
             TrayIconBuilder::with_id(TRAY_ID).icon(icon).icon_as_template(false)
         };
 
-        #[cfg(any(target_os = "macos", target_os = "windows"))]
-        let show_menu_on_left_click = verge.tray_event.as_ref().is_some_and(|v| v == "tray_menu");
-
         #[cfg(not(target_os = "linux"))]
-        let mut builder = TrayIconBuilder::with_id(TRAY_ID).icon(icon).icon_as_template(false);
+        let builder = TrayIconBuilder::with_id(TRAY_ID).icon(icon).icon_as_template(false);
         #[cfg(target_os = "macos")]
-        {
+        let builder = {
             let is_monochrome = verge.tray_icon.as_ref().is_none_or(|v| v == "monochrome");
-            builder = builder.icon_as_template(is_custom_icon && is_monochrome);
-        }
-
-        #[cfg(any(target_os = "macos", target_os = "windows"))]
-        {
-            if !show_menu_on_left_click {
-                builder = builder.show_menu_on_left_click(false);
-            }
-        }
+            builder.icon_as_template(is_custom_icon && is_monochrome)
+        };
 
         let tray = builder.build(app_handle)?;
+        // Left click opens the menu, right click switches G Verge on or off.
+        #[cfg(any(target_os = "macos", target_os = "windows"))]
+        tray.with_inner_tray_icon(|inner| inner.set_show_menu_on_right_click(false))?;
         tray.on_tray_icon_event(on_tray_icon_event);
         tray.on_menu_event(on_menu_event);
         Ok(())
@@ -390,46 +363,49 @@ async fn show_window() {
     }
 }
 
-fn on_tray_icon_event(_tray_icon: &TrayIcon, tray_event: TrayIconEvent) {
-    if matches!(
-        tray_event,
-        TrayIconEvent::Move { .. } | TrayIconEvent::Leave { .. } | TrayIconEvent::Enter { .. }
-    ) {
-        return;
-    }
-
-    if let TrayIconEvent::Click {
-        button: MouseButton::Left,
-        button_state: MouseButtonState::Down,
+fn on_tray_icon_event(tray_icon: &TrayIcon, tray_event: TrayIconEvent) {
+    let TrayIconEvent::Click {
+        button: MouseButton::Right,
+        button_state: MouseButtonState::Up,
         ..
     } = tray_event
-    {
-        #[allow(clippy::use_self)]
-        if !Tray::global().should_handle_tray_click() {
-            return;
-        }
+    else {
+        return;
+    };
+    #[cfg(target_os = "macos")]
+    release_highlight(tray_icon);
+    #[cfg(not(target_os = "macos"))]
+    let _ = tray_icon;
 
-        AsyncHandler::spawn(|| async move {
-            let verge = Config::verge().await.data_arc();
-            let verge_tray_event = verge.tray_event.clone().unwrap_or_else(|| "main_window".into());
-            let verge_tray_action = TrayAction::from(verge_tray_event.as_str());
-            logging!(debug, Type::Tray, "tray event: {verge_tray_action:?}");
-            match verge_tray_action {
-                TrayAction::SystemProxy => {
-                    let _ = feat::toggle_system_proxy().await;
-                }
-                TrayAction::TunMode => {
-                    let _ = feat::toggle_tun_mode(None).await;
-                }
-                TrayAction::MainWindow => show_window().await,
-                // tray_menu 模式下菜单由系统原生展示（见 set_show_menu_on_left_click），
-                // 左键点击事件无需额外处理
-                TrayAction::TrayMenu => {}
-                TrayAction::Unknown => {
-                    logging!(warn, Type::Tray, "invalid tray event: {}", verge_tray_event);
-                }
-            };
-        });
+    #[allow(clippy::use_self)]
+    if routing_status::switching().is_some() || !Tray::global().should_handle_tray_click() {
+        return;
+    }
+    AsyncHandler::spawn(|| async move { toggle_power().await });
+}
+
+/// tray-icon highlights the button on right mouse down but clears it only on left mouse up.
+#[cfg(target_os = "macos")]
+fn release_highlight(tray_icon: &TrayIcon) {
+    logging_error!(
+        Type::Tray,
+        tray_icon.with_inner_tray_icon(|inner| {
+            if let (Some(item), Some(mtm)) = (inner.ns_status_item(), objc2::MainThreadMarker::new())
+                && let Some(button) = item.button(mtm)
+            {
+                button.highlight(false);
+            }
+        })
+    );
+}
+
+/// Same switch as the window button; a second click while switching is ignored, not reported.
+async fn toggle_power() {
+    let enable = routing_status::current().await == RoutingState::Off;
+    if let Err(error) = routing_status::set_enabled(enable).await
+        && error != routing_status::ALREADY_SWITCHING
+    {
+        report_failure(enable, &error).await;
     }
 }
 
@@ -439,12 +415,7 @@ fn on_menu_event(_: &AppHandle, event: MenuEvent) {
     }
     AsyncHandler::spawn(|| async move {
         match event.id.as_ref() {
-            MenuIds::POWER => {
-                let enable = routing_status::current().await == RoutingState::Off;
-                if let Err(error) = routing_status::set_enabled(enable).await {
-                    report_failure(enable, &error).await;
-                }
-            }
+            MenuIds::POWER => toggle_power().await,
             MenuIds::RECONNECT => {
                 if let Err(error) = routing_status::reconnect().await {
                     report_failure(true, &error).await;

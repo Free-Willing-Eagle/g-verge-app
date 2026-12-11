@@ -13,7 +13,6 @@ pub(super) enum Effect {
     TrayMenu,
     TrayIcon,
     TrayTooltip,
-    TrayClick,
     Lightweight,
     LogLevel,
     LogFile,
@@ -51,7 +50,6 @@ verge_registry! {
     app_log_max_count => [LogFile];
     language => [Language, TrayMenu, TrayTooltip];
     theme_mode => NoEffect;
-    tray_event => [TrayClick];
     env_type => NoEffect;
     start_page => NoEffect;
     startup_script => NoEffect;
@@ -173,7 +171,7 @@ mod tests {
     fn representative_verge_patches_map_to_frozen_effects() {
         assert_eq!(verge_effects(&IVerge::default()), Effects::new());
 
-        let cases: [(IVerge, &[Effect]); 9] = [
+        let cases: [(IVerge, &[Effect]); 8] = [
             (
                 verge_patch(|p| p.verge_mixed_port = Some(27899)),
                 &[Effect::RestartCore],
@@ -206,10 +204,6 @@ mod tests {
             (
                 verge_patch(|p| p.proxy_host = Some("localhost".into())),
                 &[Effect::SystemProxy],
-            ),
-            (
-                verge_patch(|p| p.tray_event = Some("show_main_window".into())),
-                &[Effect::TrayClick],
             ),
             (verge_patch(|p| p.theme_mode = Some("dark".into())), &[]),
         ];

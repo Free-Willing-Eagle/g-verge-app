@@ -55,14 +55,8 @@ const SettingVergeBasic = ({ onError }: Props) => {
   const { t } = useTranslation()
 
   const { verge, patchVerge, mutateVerge } = useVerge()
-  const {
-    theme_mode,
-    language,
-    tray_event,
-    env_type,
-    startup_script,
-    start_page,
-  } = verge ?? {}
+  const { theme_mode, language, env_type, startup_script, start_page } =
+    verge ?? {}
   const configRef = useRef<DialogRef>(null)
   const hotkeyRef = useRef<DialogRef>(null)
   const miscRef = useRef<DialogRef>(null)
@@ -130,43 +124,6 @@ const SettingVergeBasic = ({ onError }: Props) => {
           <ThemeModeSwitch />
         </GuardState>
       </SettingItem>
-
-      {OS !== 'linux' && (
-        <SettingItem
-          label={t('settings.components.verge.basic.fields.trayClickEvent')}
-        >
-          <GuardState
-            value={tray_event ?? 'main_window'}
-            onCatch={onError}
-            onFormat={(e: any) => e.target.value}
-            onChange={(e) => onChangeData({ tray_event: e })}
-            onGuard={(e) => patchVerge({ tray_event: e })}
-          >
-            <Select
-              size="small"
-              sx={{ minWidth: 140, '> div': { py: '7.5px' } }}
-            >
-              <MenuItem value="main_window">
-                {t(
-                  'settings.components.verge.basic.trayOptions.showMainWindow',
-                )}
-              </MenuItem>
-              <MenuItem value="tray_menu">
-                {t('settings.components.verge.basic.trayOptions.showTrayMenu')}
-              </MenuItem>
-              <MenuItem value="system_proxy">
-                {t('settings.sections.system.toggles.systemProxy')}
-              </MenuItem>
-              <MenuItem value="tun_mode">
-                {t('settings.sections.system.toggles.tunMode')}
-              </MenuItem>
-              <MenuItem value="disable">
-                {t('settings.components.verge.basic.trayOptions.disable')}
-              </MenuItem>
-            </Select>
-          </GuardState>
-        </SettingItem>
-      )}
 
       <SettingItem
         label={t('settings.components.verge.basic.fields.copyEnvType')}

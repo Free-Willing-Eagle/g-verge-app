@@ -161,15 +161,9 @@
         "actions": {
           "browse": "Browse"
         },
-        "trayOptions": {
-          "showMainWindow": "Show Main Window",
-          "showTrayMenu": "Show Tray Menu",
-          "disable": "Disable"
-        },
         "fields": {
           "language": "Language",
           "themeMode": "Theme Mode",
-          "trayClickEvent": "Tray Click Event",
           "copyEnvType": "Copy Env Type",
           "startPage": "Start Page",
           "startupScript": "Startup Script",
