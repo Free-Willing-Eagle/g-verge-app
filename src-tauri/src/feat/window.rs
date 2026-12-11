@@ -1,6 +1,8 @@
 use crate::config::Config;
 use crate::core::lightweight;
+use crate::core::manager::RunningMode;
 use crate::core::notify::NoticeStatus;
+use crate::core::routing_status::{self, RoutingState};
 use crate::core::{CoreManager, handle};
 use crate::utils;
 use crate::utils::window_manager::WindowManager;
@@ -33,6 +35,7 @@ const SESSION_ENDING_HARD_DEADLINE: Duration = SESSION_ENDING_STOP_TIMEOUT
 #[derive(Debug, Clone, Default)]
 pub struct CleanupResult {
     pub all_success: bool,
+    /// The core stopped, or stays with the service because G Verge is on; either way the app may exit.
     pub core_stopped: bool,
     /// Why the stop failed, for the cancelled-exit notice.
     pub stop_error: Option<String>,
@@ -177,7 +180,33 @@ pub async fn quit() {
     app_handle.exit(if cleanup_result.all_success { 0 } else { 1 });
 }
 
+/// Like a VPN on a phone, G Verge stays on without its window: the service keeps the core with its
+/// tunnel and the DNS it needs, and the next launch resumes that core. A connection that already
+/// gave up is cleaned up instead, so quitting never leaves the system DNS pointing at a dead core.
+async fn routing_outlives_app() -> bool {
+    matches!(*CoreManager::global().get_running_mode(), RunningMode::Service)
+        && Config::verge().await.latest_arc().enable_tun_mode.unwrap_or(false)
+        && routing_status::current().await != RoutingState::Failed
+}
+
+const fn left_with_service() -> CleanupResult {
+    CleanupResult {
+        all_success: true,
+        core_stopped: true,
+        stop_error: None,
+    }
+}
+
 pub async fn clean_async() -> CleanupResult {
+    if routing_outlives_app().await {
+        logging!(
+            info,
+            Type::System,
+            "G Verge is on; the service keeps the core after the app quits"
+        );
+        return left_with_service();
+    }
+    crate::core::connection_watch::sync(false).await;
     let stop_error = Mutex::new(None);
     let mut result = run_interactive_cleanup_transition(
         || async {
@@ -260,6 +289,9 @@ async fn clean_session_ending_best_effort() -> CleanupResult {
         Type::System,
         "Starting bounded session-ending best-effort cleanup"
     );
+    if routing_outlives_app().await {
+        return left_with_service();
+    }
 
     let result = run_session_ending_cleanup_transition(
         || async {

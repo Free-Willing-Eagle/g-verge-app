@@ -142,6 +142,113 @@ fn active_service_supports_runtime_geo_read() -> bool {
 
 pub(crate) fn clear_active_service_session() {
     ACTIVE_SERVICE_SESSION.lock().take();
+    forget_saved_session();
+}
+
+/// The session of a core left routing when the app quit; the next launch resumes it instead of
+/// restarting the core. The service keeps only the token's hash, so the app keeps the token.
+#[derive(serde::Serialize, serde::Deserialize)]
+struct SavedSession {
+    generation: u64,
+    token: String,
+    version: String,
+}
+
+fn saved_session_path() -> Result<PathBuf> {
+    Ok(dirs::app_home_dir()?.join("service-session.json"))
+}
+
+fn save_session(proof: &OwnerSessionProof) {
+    let saved = SavedSession {
+        generation: proof.generation,
+        token: proof.token.clone(),
+        version: env!("CARGO_PKG_VERSION").into(),
+    };
+    let result = saved_session_path().and_then(|path| {
+        let mut options = std::fs::OpenOptions::new();
+        options.write(true).create(true).truncate(true);
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+        let file = options.open(&path)?;
+        serde_json::to_writer(file, &saved)?;
+        Ok(())
+    });
+    if let Err(error) = result {
+        // Only costs a core restart at the next launch.
+        logging!(warn, Type::Service, "failed to save the service session: {error:#}");
+    }
+}
+
+fn forget_saved_session() {
+    if let Ok(path) = saved_session_path()
+        && let Err(error) = std::fs::remove_file(path)
+        && error.kind() != std::io::ErrorKind::NotFound
+    {
+        logging!(
+            warn,
+            Type::Service,
+            "failed to remove the saved service session: {error}"
+        );
+    }
+}
+
+/// Takes over the core this app left routing when it quit, so opening G Verge does not interrupt it.
+/// A release with another number brings its own core and config, so it starts the core afresh.
+pub(super) async fn resume_running_core() -> bool {
+    let Some(saved) = saved_session_path()
+        .ok()
+        .and_then(|path| std::fs::read(path).ok())
+        .and_then(|bytes| serde_json::from_slice::<SavedSession>(&bytes).ok())
+    else {
+        return false;
+    };
+    if saved.version != env!("CARGO_PKG_VERSION")
+        || SERVICE_MANAGER.refresh().await.is_err()
+        || !matches!(SERVICE_MANAGER.current().await, ServiceStatus::Ready)
+    {
+        return false;
+    }
+    let Ok(credentials) = current_owner_credentials() else {
+        return false;
+    };
+    let status = match clash_verge_service_ipc::get_status(&credentials).await {
+        Ok(response) if response.code == 0 => response.data,
+        _ => None,
+    };
+    let running = status.is_some_and(|status| {
+        status.is_active
+            && status.active_generation == Some(saved.generation)
+            && status.core_pid.is_some()
+            && status.service_state == clash_verge_service_ipc::ServiceLifecycleState::Running
+    });
+    if !running {
+        return false;
+    }
+    activate_session(OwnerSessionProof {
+        generation: saved.generation,
+        token: saved.token,
+    })
+    .await;
+    start_owner_monitor();
+    logging!(
+        info,
+        Type::Service,
+        "resumed the running core (session generation {})",
+        saved.generation
+    );
+    true
+}
+
+async fn activate_session(proof: OwnerSessionProof) {
+    let capabilities = probe_service_capabilities().await;
+    tracing::Span::current().record("staging", capabilities.runtime_staging);
+    save_session(&proof);
+    *ACTIVE_SERVICE_SESSION.lock() = Some(ActiveServiceSession {
+        proof,
+        supports_runtime_staging: capabilities.runtime_staging,
+        supports_runtime_file_read: capabilities.runtime_file_read,
+        supports_runtime_geo_read: capabilities.runtime_geo_read,
+    });
 }
 
 #[derive(Clone, Copy, Default)]
@@ -960,17 +1067,11 @@ pub(super) async fn start_with_existing_service(config_file: &Path) -> Result<()
 
     let result = response.data.context("G Verge Service 未返回会话信息")?;
     tracing::Span::current().record("generation", result.session.generation);
-    let capabilities = probe_service_capabilities().await;
-    tracing::Span::current().record("staging", capabilities.runtime_staging);
-    *ACTIVE_SERVICE_SESSION.lock() = Some(ActiveServiceSession {
-        proof: OwnerSessionProof {
-            generation: result.session.generation,
-            token: proposed_session_token,
-        },
-        supports_runtime_staging: capabilities.runtime_staging,
-        supports_runtime_file_read: capabilities.runtime_file_read,
-        supports_runtime_geo_read: capabilities.runtime_geo_read,
-    });
+    activate_session(OwnerSessionProof {
+        generation: result.session.generation,
+        token: proposed_session_token,
+    })
+    .await;
 
     // PAC follows the Running Mode; the caller opens it via `core_started(Service)`.
     start_owner_monitor();

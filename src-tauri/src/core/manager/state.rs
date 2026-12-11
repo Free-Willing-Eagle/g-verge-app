@@ -360,6 +360,16 @@ impl CoreManager {
 
     #[tracing::instrument(skip_all, level = "info", fields(config_file = %config_file.display()))]
     pub(super) async fn start_core_by_service_with_config(&self, config_file: &Path) -> Result<()> {
+        if service::resume_running_core().await {
+            self.mark_core_ready();
+            self.core_started(RunningMode::Service);
+            // A reload keeps the tunnel and open connections; it only catches up on a choice the
+            // core missed, and replaces the core if it cannot take the config.
+            Box::pin(self.apply_config_by_service(config_file)).await?;
+            self.restore_selected_nodes().await;
+            return Ok(());
+        }
+
         // 交接时等待 sidecar 释放 ext-controller 通道。
         #[cfg(target_os = "windows")]
         {

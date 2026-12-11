@@ -400,7 +400,7 @@ impl CoreManager {
     /// Applies through the service, replacing the core when in-place staging is unavailable.
     /// Caller must hold `lifecycle_lock`.
     #[tracing::instrument(skip_all, level = "info", fields(path = %path.display(), outcome = tracing::field::Empty))]
-    async fn apply_config_by_service(&self, path: &std::path::Path) -> Result<()> {
+    pub(super) async fn apply_config_by_service(&self, path: &std::path::Path) -> Result<()> {
         match plan_config_application(&self.attempt_staging(path).await) {
             ConfigApplication::Fail(message) => {
                 // Replacement would hand the service the same rejected bundle.

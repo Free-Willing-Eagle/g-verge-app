@@ -13,7 +13,7 @@ use tokio::sync::Mutex;
 // Any address routed into TUN works, since dns-hijack answers it; the value only matters if left behind.
 // No address may be on Chrome's encrypted DNS upgrade list (1.1.1.1 is): Chrome would then look up sites itself,
 // past fake-ip, and site rules could only rely on the name in the handshake, which ECH hides.
-const PLACEHOLDER_DNS: &str = "114.114.114.114\n223.5.5.5";
+pub(crate) const PLACEHOLDER_DNS: &str = "114.114.114.114\n223.5.5.5";
 // Scripts run under lifecycle_lock, and networksetup waits for other preference writers without a limit.
 pub(crate) const DNS_SCRIPT_TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -27,7 +27,7 @@ fn dns_state_dir() -> anyhow::Result<PathBuf> {
 }
 
 // Without the placeholder, a LAN resolver is reached outside TUN and fake-ip is bypassed.
-fn needs_public_dns(config: &Mapping) -> bool {
+pub(crate) fn needs_public_dns(config: &Mapping) -> bool {
     let section = |name: &str| config.get(name).and_then(Value::as_mapping);
     let enabled = |name: &str| {
         section(name)

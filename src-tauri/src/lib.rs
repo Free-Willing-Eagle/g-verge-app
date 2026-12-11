@@ -159,6 +159,10 @@ fn handle_singleton_startup(
 }
 
 pub fn run() -> std::process::ExitCode {
+    if std::env::args().nth(1).as_deref() == Some(core::connection_watch::CHECK_ARG) {
+        return core::connection_watch::run_check();
+    }
+
     #[cfg(all(target_os = "macos", not(debug_assertions), not(test), not(feature = "verge-dev")))]
     if utils::macos_launch_guard::enforce_before_initialization() == utils::macos_launch_guard::LaunchDisposition::Exit
     {

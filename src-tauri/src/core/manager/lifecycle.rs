@@ -470,13 +470,30 @@ impl CoreManager {
         let _config_write = Config::lock_config_write().await;
         let _life = self.lifecycle_lock.lock().await;
 
-        self.controlled_stop_core_inner().await?;
+        let stopped = match self.controlled_stop_core_inner().await {
+            Ok(()) => true,
+            // Removing the Service ends its core too, so a Service that no longer answers must not block it.
+            Err(error) if matches!(*self.get_running_mode(), RunningMode::Service) => {
+                logging!(
+                    warn,
+                    Type::Core,
+                    "The service did not stop its core, removing it anyway: {error:#}"
+                );
+                false
+            }
+            Err(error) => return Err(error),
+        };
 
         let result = run_uninstall_transition(
             || async {
                 SERVICE_MANAGER
                     .handle_service_status(ServiceStatus::UninstallRequired)
-                    .await
+                    .await?;
+                if !stopped {
+                    crate::core::service::clear_active_service_session();
+                    self.core_stopped();
+                }
+                Ok(())
             },
             || async {
                 // Must be asked after the uninstall: until then the Service still makes TUN capable.
@@ -504,6 +521,10 @@ impl CoreManager {
         .await;
 
         if let Err(error) = result {
+            // The core the Service did not stop still runs; marking it stopped would hide its tunnel.
+            if !stopped && matches!(*self.get_running_mode(), RunningMode::Service) {
+                return Err(error);
+            }
             if let Err(cleanup_error) = self.rollback_failed_sidecar_transition().await {
                 return Err(proxy_control::rollback_failure(error, cleanup_error)
                     .context("failed to clear the proxy before rolling back"));

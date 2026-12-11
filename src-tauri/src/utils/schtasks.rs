@@ -13,11 +13,15 @@ const TASK_NAME_ADMIN: &str = "Clash Verge (Admin)";
 const TASK_XML_DIR: &str = "tasks";
 const TASK_XML_USER: &str = "clash-verge-task-user.xml";
 const TASK_XML_ADMIN: &str = "clash-verge-task-admin.xml";
+const TASK_NAME_CONNECTION_CHECK: &str = "G Verge Connection Check";
+const TASK_XML_CONNECTION_CHECK: &str = "g-verge-task-connection-check.xml";
 
 #[derive(Clone, Copy)]
 pub enum TaskMode {
     User,
     Admin,
+    /// See `core::connection_watch`.
+    ConnectionCheck,
 }
 
 impl TaskMode {
@@ -25,6 +29,7 @@ impl TaskMode {
         match self {
             Self::User => TASK_NAME_USER,
             Self::Admin => TASK_NAME_ADMIN,
+            Self::ConnectionCheck => TASK_NAME_CONNECTION_CHECK,
         }
     }
 
@@ -32,12 +37,13 @@ impl TaskMode {
         match self {
             Self::User => "user",
             Self::Admin => "admin",
+            Self::ConnectionCheck => "connection check",
         }
     }
 
     const fn xml_run_level(self) -> &'static str {
         match self {
-            Self::User => "LeastPrivilege",
+            Self::User | Self::ConnectionCheck => "LeastPrivilege",
             Self::Admin => "HighestAvailable",
         }
     }
@@ -46,6 +52,7 @@ impl TaskMode {
         match self {
             Self::User => TASK_XML_USER,
             Self::Admin => TASK_XML_ADMIN,
+            Self::ConnectionCheck => TASK_XML_CONNECTION_CHECK,
         }
     }
 }
@@ -136,14 +143,24 @@ fn build_task_xml(mode: TaskMode) -> Result<String> {
     let exe_path = get_exe_path()?.to_string_lossy().to_string();
     let exe_path = xml_escape(&exe_path);
     let user_id = xml_escape(&get_task_user_id()?);
+    let (trigger, instances, arguments) = match mode {
+        TaskMode::User | TaskMode::Admin => (
+            format!("<LogonTrigger>\n      <Enabled>true</Enabled>\n      <UserId>{user_id}</UserId>\n    </LogonTrigger>"),
+            "Parallel",
+            String::new(),
+        ),
+        // Every minute from now on; a check still running when the next is due is not doubled.
+        TaskMode::ConnectionCheck => (
+            "<TimeTrigger>\n      <StartBoundary>2026-01-01T00:00:00</StartBoundary>\n      <Repetition>\n        <Interval>PT1M</Interval>\n      </Repetition>\n      <Enabled>true</Enabled>\n    </TimeTrigger>".into(),
+            "IgnoreNew",
+            format!("\n      <Arguments>{}</Arguments>", crate::core::connection_watch::CHECK_ARG),
+        ),
+    };
     Ok(format!(
         r#"<?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
   <Triggers>
-    <LogonTrigger>
-      <Enabled>true</Enabled>
-      <UserId>{}</UserId>
-    </LogonTrigger>
+    {trigger}
   </Triggers>
   <Principals>
     <Principal id="Author">
@@ -153,7 +170,7 @@ fn build_task_xml(mode: TaskMode) -> Result<String> {
     </Principal>
   </Principals>
   <Settings>
-    <MultipleInstancesPolicy>Parallel</MultipleInstancesPolicy>
+    <MultipleInstancesPolicy>{instances}</MultipleInstancesPolicy>
     <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
     <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
     <AllowHardTerminate>false</AllowHardTerminate>
@@ -173,12 +190,11 @@ fn build_task_xml(mode: TaskMode) -> Result<String> {
   </Settings>
   <Actions Context="Author">
     <Exec>
-      <Command>{}</Command>
+      <Command>{}</Command>{arguments}
     </Exec>
   </Actions>
 </Task>
 "#,
-        user_id,
         user_id,
         mode.xml_run_level(),
         exe_path

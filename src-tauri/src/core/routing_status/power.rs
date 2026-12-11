@@ -48,12 +48,51 @@ pub async fn set_enabled(enable: bool) -> Result<(), String> {
     let result = if enable { turn_on().await } else { turn_off().await };
     SWITCHING.store(false, Ordering::Release);
     announce(Refresh::Verge);
+    // The result is what the core reports now, not what was asked.
+    super::check().await;
     super::publish().await;
+    let switched_on = Config::verge().await.latest_arc().enable_tun_mode.unwrap_or(false);
+    crate::core::connection_watch::sync(switched_on).await;
     result
 }
 
+/// Done only when the core confirms the tunnel is closed. Each step is stronger than the last: the config
+/// reload, a core replaced by the service, and removing the service, which ends its core with it.
 async fn turn_off() -> Result<(), String> {
-    patch_tun(false).await
+    if patch_tun(false).await.is_err() {
+        // Saved even when the core refused the config, so no later start brings the tunnel back.
+        logging_error!(Type::ProxyMode, Config::disable_tun_and_persist().await);
+    }
+    if tunnel_closed().await {
+        return Ok(());
+    }
+    logging!(warn, Type::ProxyMode, "the core kept the tunnel, replacing it");
+    logging_error!(Type::Core, CoreManager::global().restart_core().await);
+    if tunnel_closed().await {
+        return Ok(());
+    }
+    logging!(
+        warn,
+        Type::ProxyMode,
+        "the service did not close the tunnel, removing the service"
+    );
+    // Asks for the macOS password or the Windows confirmation.
+    logging_error!(
+        Type::Service,
+        CoreManager::global().uninstall_service_and_start_sidecar().await
+    );
+    #[cfg(target_os = "macos")]
+    crate::utils::resolve::dns::sync_public_dns().await;
+    if tunnel_closed().await {
+        return Ok(());
+    }
+    Err(format!(
+        "Не удалось выключить G Verge. Нажми «Выключить» еще раз и подтверди запрос {OS}."
+    ))
+}
+
+async fn tunnel_closed() -> bool {
+    wait_for(5, || async { super::engine_tunnel().await == Some(false) }).await
 }
 
 async fn turn_on() -> Result<(), String> {

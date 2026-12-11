@@ -330,7 +330,6 @@ fn status_line(state: RoutingState) -> std::string::String {
 async fn create_tray_menu(app_handle: &AppHandle) -> Result<tauri::menu::Menu<Wry>> {
     let verge = Config::verge().await.latest_arc();
     let hotkeys = create_hotkeys(&verge.hotkeys);
-    let requested = verge.enable_tun_mode.unwrap_or(false);
     let state = routing_status::current().await;
     let switching = routing_status::switching();
     let updater = SilentUpdater::global();
@@ -339,7 +338,7 @@ async fn create_tray_menu(app_handle: &AppHandle) -> Result<tauri::menu::Menu<Wr
     let (power_text, power_enabled) = match switching {
         Some(true) => ("Включаю…", false),
         Some(false) => ("Выключаю…", false),
-        None if requested => ("Выключить G Verge", true),
+        None if state != RoutingState::Off => ("Выключить G Verge", true),
         None => ("Включить G Verge", true),
     };
     let power = MenuItem::with_id(app_handle, MenuIds::POWER, power_text, power_enabled, None::<&str>)?;
@@ -441,7 +440,7 @@ fn on_menu_event(_: &AppHandle, event: MenuEvent) {
     AsyncHandler::spawn(|| async move {
         match event.id.as_ref() {
             MenuIds::POWER => {
-                let enable = !Config::verge().await.latest_arc().enable_tun_mode.unwrap_or(false);
+                let enable = routing_status::current().await == RoutingState::Off;
                 if let Err(error) = routing_status::set_enabled(enable).await {
                     report_failure(enable, &error).await;
                 }

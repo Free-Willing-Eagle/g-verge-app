@@ -93,6 +93,8 @@ async fn resolve_setup() {
     Handle::refresh_clash();
     refresh_tray_menu().await;
     crate::core::routing_status::start();
+    let switched_on = Config::verge().await.latest_arc().enable_tun_mode.unwrap_or(false);
+    crate::core::connection_watch::sync(switched_on).await;
     resolve_done();
 }
 
@@ -228,13 +230,15 @@ async fn refresh_tray_menu() {
 }
 
 async fn init_window() {
-    let is_silent_start = Config::verge().await.data_arc().enable_silent_start.unwrap_or(false);
+    let is_silent_start = Config::verge().await.data_arc().enable_silent_start.unwrap_or(false)
+        || crate::core::connection_watch::launched_hidden();
     WindowManager::create_window(!is_silent_start).await;
 }
 
 #[cfg(target_os = "macos")]
 async fn resolve_dock_show() {
-    let is_silent_start = Config::verge().await.data_arc().enable_silent_start.unwrap_or(false);
+    let is_silent_start = Config::verge().await.data_arc().enable_silent_start.unwrap_or(false)
+        || crate::core::connection_watch::launched_hidden();
     if is_silent_start {
         Handle::global().set_activation_policy_accessory();
     }

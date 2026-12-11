@@ -282,6 +282,15 @@ fn instance_record_path() -> Result<PathBuf> {
     Ok(dirs::preinit_app_data_dir()?.join(INSTANCE_RECORD_FILE))
 }
 
+/// Whether a G Verge process holds the instance lock; a lock taken here is released at once.
+#[cfg(any(target_os = "macos", windows))]
+pub(crate) fn app_is_running() -> bool {
+    instance_record_path()
+        .and_then(|record| open_instance_lock(&record.with_file_name(INSTANCE_LOCK_FILE)))
+        .and_then(|lock| try_lock_instance(&lock))
+        .is_ok_and(|acquired| !acquired)
+}
+
 fn open_instance_lock(path: &Path) -> Result<std::fs::File> {
     let parent = path.parent().context("singleton lock has no parent")?;
     std::fs::create_dir_all(parent)?;
