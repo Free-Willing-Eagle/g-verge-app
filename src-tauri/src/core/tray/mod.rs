@@ -30,6 +30,10 @@ use menu_def::MenuIds;
 
 const TRAY_CLICK_DEBOUNCE_MS: u64 = 300;
 pub const TRAY_ID: &str = "clash-verge-rev-tray";
+/// Without an explicit name AppKit saves the icon's visibility under "Item-0", and once that entry
+/// was hidden the icon stayed hidden on every launch.
+#[cfg(target_os = "macos")]
+const STATUS_ITEM_AUTOSAVE_NAME: &str = "g-verge";
 
 #[derive(Clone)]
 struct TrayState {}
@@ -242,6 +246,17 @@ impl Tray {
         // Left click opens the menu, right click switches G Verge on or off.
         #[cfg(any(target_os = "macos", target_os = "windows"))]
         tray.with_inner_tray_icon(|inner| inner.set_show_menu_on_right_click(false))?;
+        // The autosave name keeps a ⌘-drag position between launches; a ⌘-drag out hides the icon only
+        // until the next launch or reopen.
+        #[cfg(target_os = "macos")]
+        tray.with_inner_tray_icon(|inner| {
+            if let Some(item) = inner.ns_status_item() {
+                let name = objc2_foundation::NSString::from_str(STATUS_ITEM_AUTOSAVE_NAME);
+                item.setAutosaveName(Some(&name));
+                item.setBehavior(objc2_app_kit::NSStatusItemBehavior::RemovalAllowed);
+                item.setVisible(true);
+            }
+        })?;
         tray.on_tray_icon_event(on_tray_icon_event);
         tray.on_menu_event(on_menu_event);
         Ok(())
@@ -253,6 +268,22 @@ impl Tray {
             logging!(debug, Type::Tray, "tray click rate limited");
         }
         allow
+    }
+
+    /// Brings back an icon removed by ⌘-dragging it out of the menu bar.
+    #[cfg(target_os = "macos")]
+    pub fn reveal(&self) {
+        let Some(tray) = handle::Handle::app_handle().tray_by_id(TRAY_ID) else {
+            return;
+        };
+        logging_error!(
+            Type::Tray,
+            tray.with_inner_tray_icon(|inner| {
+                if let Some(item) = inner.ns_status_item() {
+                    item.setVisible(true);
+                }
+            })
+        );
     }
 
     #[cfg(target_os = "macos")]

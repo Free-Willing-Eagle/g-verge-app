@@ -286,6 +286,7 @@ pub fn run() -> std::process::ExitCode {
 
         #[cfg(target_os = "macos")]
         pub async fn handle_reopen() {
+            crate::core::tray::Tray::global().reveal();
             if lightweight::is_in_lightweight_mode() {
                 lightweight::exit_lightweight_mode().await;
                 return;
