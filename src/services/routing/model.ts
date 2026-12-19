@@ -95,7 +95,17 @@ const serviceDomains = [
     'ytimg.com',
     'ggpht.com',
   ],
-  ['instagram.com', 'cdninstagram.com', 'igcdn.com', 'ig.me', 'fbcdn.net'],
+  [
+    'instagram.com',
+    'cdninstagram.com',
+    'igcdn.com',
+    'ig.me',
+    // Help, login and password recovery pages of Instagram load from Facebook.
+    'facebook.com',
+    'facebook.net',
+    'fbcdn.net',
+    'fbsbx.com',
+  ],
   ['facebook.com', 'fb.com', 'fb.me', 'facebook.net', 'fbcdn.net', 'fbsbx.com'],
   ['x.com', 'twitter.com', 'twimg.com', 't.co'],
   ['linkedin.com', 'licdn.com', 'lnkd.in'],
