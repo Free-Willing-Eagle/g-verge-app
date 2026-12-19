@@ -80,6 +80,36 @@ const russiaRules = [
 
 const firefoxCanary = 'use-application-dns.net'
 
+// Apple's documented signal that a network turns off iCloud Private Relay. With the relay on, Safari
+// resolves and loads every site through these hosts, so its sites would follow Safari's rule instead.
+const privateRelay = ['mask.icloud.com', 'mask-h2.icloud.com']
+
+// A page of these services loads its video, images and scripts from the other domains of its group,
+// which otherwise follow the browser's own rule.
+const serviceDomains = [
+  [
+    'youtube.com',
+    'youtu.be',
+    'youtube-nocookie.com',
+    'googlevideo.com',
+    'ytimg.com',
+    'ggpht.com',
+  ],
+  ['instagram.com', 'cdninstagram.com', 'igcdn.com', 'ig.me', 'fbcdn.net'],
+  ['facebook.com', 'fb.com', 'fb.me', 'facebook.net', 'fbcdn.net', 'fbsbx.com'],
+  ['x.com', 'twitter.com', 'twimg.com', 't.co'],
+  ['linkedin.com', 'licdn.com', 'lnkd.in'],
+  [
+    'discord.com',
+    'discord.gg',
+    'discordapp.com',
+    'discordapp.net',
+    'discord.media',
+    'discordcdn.com',
+  ],
+  ['chatgpt.com', 'openai.com', 'oaistatic.com', 'oaiusercontent.com'],
+]
+
 const invalidField = /[,\r\n]/
 
 function field(value: string, label: string): string {
@@ -451,6 +481,14 @@ export function compileWorkspace(
     ),
   ]
   sites.sort((a, b) => b.value.length - a.value.length).forEach(addRoute)
+  // After every chosen site, so the owner's own choice for any of these domains wins.
+  sites
+    .flatMap((site) =>
+      (serviceDomains.find((group) => group.includes(site.value)) ?? [])
+        .filter((value) => value !== site.value)
+        .map((value) => ({ ...site, value })),
+    )
+    .forEach(addRoute)
   // Chosen sites and lists stay above the Russian list; programs come after it.
   if (workspace.russiaDirect) rules.push(...russiaRules)
   enabled.filter((item) => item.match !== 'domain').forEach(addRoute)
@@ -582,6 +620,7 @@ export function compileWorkspace(
         'time.apple.com',
         '+.time.apple.com',
         firefoxCanary,
+        ...privateRelay,
       ],
       // With fake-ip the app replaces the Mac's DNS with a placeholder, so 'system' would no longer mean the router.
       'default-nameserver': ['77.88.8.8', '8.8.8.8'],
@@ -592,6 +631,9 @@ export function compileWorkspace(
       'nameserver-policy': {
         // Firefox then keeps its own encrypted DNS off, so its sites are recognised by name like in other browsers.
         [firefoxCanary]: 'rcode://name_error',
+        ...Object.fromEntries(
+          privateRelay.map((host) => [host, 'rcode://name_error']),
+        ),
         ...(workspace.preserveTailscale
           ? { '+.ts.net': '100.100.100.100' }
           : {}),

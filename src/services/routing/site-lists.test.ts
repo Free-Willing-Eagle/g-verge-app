@@ -67,6 +67,11 @@ describe('site lists', () => {
       'DOMAIN-SUFFIX,docs.google.com,DIRECT',
       'DOMAIN-SUFFIX,youtube.com,REJECT',
       'DOMAIN-SUFFIX,google.com,REJECT',
+      'DOMAIN-SUFFIX,youtu.be,REJECT',
+      'DOMAIN-SUFFIX,youtube-nocookie.com,REJECT',
+      'DOMAIN-SUFFIX,googlevideo.com,REJECT',
+      'DOMAIN-SUFFIX,ytimg.com,REJECT',
+      'DOMAIN-SUFFIX,ggpht.com,REJECT',
       'MATCH,DIRECT',
     ])
   })

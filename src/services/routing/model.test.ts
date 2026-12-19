@@ -315,6 +315,28 @@ describe('personal routing compilation', () => {
       'DOMAIN-SUFFIX,google.com,REJECT',
     ])
   })
+  it('sends the video and image domains of a chosen service with its site', () => {
+    const site = (value: string, target: string) => ({
+      ...route,
+      id: value,
+      match: 'domain' as const,
+      value,
+      target,
+    })
+    const result = compileWorkspace(
+      {
+        ...emptyWorkspace(),
+        routes: [site('youtube.com', 'REJECT'), site('ytimg.com', 'DIRECT')],
+      },
+      [],
+    )
+    expect(result.rules).toContain('DOMAIN-SUFFIX,googlevideo.com,REJECT')
+    expect(result.rules).toContain('DOMAIN-SUFFIX,ytimg.com,DIRECT')
+    expect(result.rules).not.toContain('DOMAIN-SUFFIX,ytimg.com,REJECT')
+    expect(result.dns['nameserver-policy']).toMatchObject({
+      'mask.icloud.com': 'rcode://name_error',
+    })
+  })
   it('sends UDP through the VPN instead of leaking it directly', () => {
     const result = compileWorkspace(
       { ...emptyWorkspace(), sourceIds: ['vpn'] },
