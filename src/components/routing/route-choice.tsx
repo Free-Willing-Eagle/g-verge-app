@@ -26,7 +26,7 @@ export function RouteChoice({
   value: string
   onChange: (value: string) => void
   sources: VisibleSource[]
-  inherit?: boolean
+  inherit?: boolean | string
   allowBlock?: boolean
   directLabel?: string
   /** Connections that must not be offered, for example the one being configured. */
@@ -41,7 +41,15 @@ export function RouteChoice({
   )
   const primary = selected?.uid ? connectionTarget(selected.uid) : value
   const choices = [
-    ...(inherit ? [{ value: 'DEFAULT', name: 'Как остальные программы' }] : []),
+    ...(inherit
+      ? [
+          {
+            value: 'DEFAULT',
+            name:
+              typeof inherit === 'string' ? inherit : 'Как остальные программы',
+          },
+        ]
+      : []),
     { value: 'DIRECT', name: directLabel },
     ...(allowBlock ? [{ value: 'REJECT', name: 'Без интернета' }] : []),
     ...sources

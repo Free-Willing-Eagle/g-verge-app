@@ -1,5 +1,6 @@
+import { homeDir, join } from '@tauri-apps/api/path'
 import { open } from '@tauri-apps/plugin-dialog'
-import { readFile } from '@tauri-apps/plugin-fs'
+import { exists, readFile, writeFile } from '@tauri-apps/plugin-fs'
 import { fetch } from '@tauri-apps/plugin-http'
 import { dump, load } from 'js-yaml'
 import {
@@ -21,6 +22,7 @@ import {
 import { mutate } from '@/services/mutate'
 import parseUri from '@/utils/uri-parser'
 
+import { withClaudeProxy } from './claude-code'
 import {
   compileWorkspace,
   emptyWorkspace,
@@ -127,6 +129,23 @@ export async function loadWorkspace() {
   }
 }
 
+/** Claude Code takes its proxy from its own settings file, not from the system. */
+async function syncClaudeCode(on: boolean) {
+  const folder = await join(await homeDir(), '.claude')
+  const file = await join(folder, 'settings.json')
+  const present = await exists(file)
+  if (!present && !on) return
+  if (!present && !(await exists(folder)))
+    throw new Error(
+      'Claude Code на этом компьютере не найден (нет папки .claude). Запусти его один раз или выключи «Claude Code только через G Verge».',
+    )
+  const updated = withClaudeProxy(
+    present ? new TextDecoder().decode(await readFile(file)) : null,
+    on,
+  )
+  if (updated !== null) await writeFile(file, new TextEncoder().encode(updated))
+}
+
 export async function applyWorkspace(workspace: Workspace) {
   return mutate(
     async () => {
@@ -148,6 +167,7 @@ export async function applyWorkspace(workspace: Workspace) {
           if (item.desc !== serverExitDescription) return connection
           const used = [
             workspace.defaultTarget,
+            ...(workspace.claude ? [workspace.claude.target] : []),
             ...workspace.routes
               .filter((route) => route.enabled)
               .map((route) => route.target),
@@ -211,6 +231,17 @@ export async function applyWorkspace(workspace: Workspace) {
       }
       // Open connections keep their old route; programs reconnect through the new one.
       await closeAllConnections().catch(() => undefined)
+      // Only after the core opened the port: an earlier write would leave Claude Code without a way out.
+      const code = !!workspace.claude?.code
+      try {
+        await syncClaudeCode(code)
+      } catch (error) {
+        if (code)
+          throw new Error(
+            `Выбор сохранен, но настройка Claude Code не записана. ${error instanceof Error ? error.message : ''}`,
+            { cause: error },
+          )
+      }
       return managed.uid
     },
     {
@@ -322,6 +353,7 @@ export async function editServer(uid: string, name: string, link: string) {
 export async function removeConnection(uid: string, workspace: Workspace) {
   const used = [
     workspace.defaultTarget,
+    ...(workspace.claude ? [workspace.claude.target] : []),
     ...workspace.routes.map((route) => route.target),
     ...(workspace.siteLists ?? []).map((list) => list.target),
   ].some((target) => targetSource(target) === uid)

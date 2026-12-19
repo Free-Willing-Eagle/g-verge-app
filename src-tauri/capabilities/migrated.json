@@ -9,12 +9,24 @@
     "fs:allow-exists",
     {
       "identifier": "fs:scope",
-      "allow": ["$APPDATA/**", "$RESOURCE/../**", "**"]
+      "allow": [
+        "$APPDATA/**",
+        "$RESOURCE/../**",
+        "**",
+        "$HOME/.claude",
+        "$HOME/.claude/settings.json"
+      ]
     },
     "fs:allow-write-file",
     {
       "identifier": "fs:scope",
-      "allow": ["$APPDATA/**", "$RESOURCE/../**", "**"]
+      "allow": [
+        "$APPDATA/**",
+        "$RESOURCE/../**",
+        "**",
+        "$HOME/.claude",
+        "$HOME/.claude/settings.json"
+      ]
     },
     "fs:allow-app-read",
     "fs:allow-app-read-recursive",

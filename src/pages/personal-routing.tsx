@@ -4,8 +4,10 @@ import {
   Autocomplete,
   Box,
   Button,
+  Checkbox,
   CircularProgress,
   Divider,
+  FormControlLabel,
   Stack,
   TextField,
   Typography,
@@ -91,7 +93,10 @@ export default function PersonalRoutingPage() {
       .filter((route) => route.match === 'app')
       .map((route) => route.value),
   ])
+  const claude = draft.claude
   const apps = [...paths]
+    // The choice for all of Claude stands above the program's own one, so the row would mislead.
+    .filter((path) => !claude || !/[/\\]claude\.(?:app|exe)$/i.test(path))
     .map((path) => ({
       path,
       name:
@@ -180,6 +185,62 @@ export default function PersonalRoutingPage() {
               value={draft.defaultTarget}
               sources={sources}
               onChange={(value) => change({ defaultTarget: value })}
+            />
+          </Box>
+        </Stack>
+        <Divider />
+        <Stack
+          component="section"
+          direction={{ xs: 'column', sm: 'row' }}
+          spacing={2}
+          sx={{ justifyContent: 'space-between' }}
+        >
+          <Box sx={{ flex: 1 }}>
+            <Typography component="h2" variant="h6">
+              Claude целиком
+            </Typography>
+            <Typography variant="body2" color="text.secondary">
+              Приложение Claude, Cowork, Claude Code и сайты Anthropic в любой
+              программе и браузере идут через одно подключение. Этот выбор
+              главнее выбора для отдельных программ и сайтов. Если подключение
+              недоступно, Claude остается без интернета.
+            </Typography>
+            {claude && (
+              <>
+                <FormControlLabel
+                  sx={{ mt: 1 }}
+                  control={
+                    <Checkbox
+                      checked={!!claude.code}
+                      onChange={(_, code) =>
+                        change({ claude: { ...claude, code } })
+                      }
+                    />
+                  }
+                  label="Claude Code только через G Verge"
+                />
+                <Typography variant="body2" color="text.secondary">
+                  G Verge впишет свой адрес в настройки Claude Code (файл
+                  settings.json в папке .claude). Claude Code и команды, которые
+                  он запускает, пойдут только через это подключение. Пока G
+                  Verge выключена, Claude Code не выйдет в интернет. Открытый
+                  Claude Code после сохранения запусти заново.
+                </Typography>
+              </>
+            )}
+          </Box>
+          <Box sx={{ width: { xs: '100%', sm: 260 } }}>
+            <RouteChoice
+              label="Интернет для Claude"
+              inherit="Не выбрано"
+              value={claude?.target ?? 'DEFAULT'}
+              sources={sources}
+              onChange={(target) =>
+                change({
+                  claude:
+                    target === 'DEFAULT' ? undefined : { ...claude, target },
+                })
+              }
             />
           </Box>
         </Stack>

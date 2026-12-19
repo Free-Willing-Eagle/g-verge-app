@@ -53,6 +53,8 @@ export type Workspace = {
   serverModes?: Record<string, ServerMode>
   russiaDirect?: boolean
   siteLists?: SiteList[]
+  /** One choice for everything Claude; `code` also ties Claude Code to it through its own settings file. */
+  claude?: { target: string; code?: boolean }
 }
 
 export const workspaceKey = 'x-personal-routing'
@@ -83,6 +85,51 @@ const firefoxCanary = 'use-application-dns.net'
 // Apple's documented signal that a network turns off iCloud Private Relay. With the relay on, Safari
 // resolves and loads every site through these hosts, so its sites would follow Safari's rule instead.
 const privateRelay = ['mask.icloud.com', 'mask-h2.icloud.com']
+
+// Hosts Anthropic lists for Claude Desktop, Claude Code and claude.ai
+// (code.claude.com/docs/en/network-config, code.claude.com/docs/en/desktop).
+const claudeDomains = [
+  'anthropic.com',
+  'claude.ai',
+  'claude.com',
+  'claude.app',
+  'claudeusercontent.com',
+  'claudemcpcontent.com',
+  'clau.de',
+]
+
+// Anthropic's own address ranges (platform.claude.com/docs/en/api/ip-addresses) catch a connection whose
+// site name the core could not read, as with a browser's own encrypted DNS.
+const claudeNetworks = ['160.79.104.0/23', '153.61.224.0/22', '2607:6bc0::/48']
+
+const claudePrograms = [
+  // Claude Desktop with its helpers, updater and Cowork, wherever the app is installed.
+  'PROCESS-PATH-REGEX,^.*/Claude\\.app/.*',
+  // Claude Code copies and Cowork tools that Claude Desktop downloads.
+  'PROCESS-PATH-REGEX,^.*/Library/Application Support/Claude(?:-3p)?/.*',
+  // The native Claude Code file is named by its version; npm, Homebrew and editor extensions keep their own copies.
+  'PROCESS-PATH-REGEX,^.*/\\.local/share/claude/versions/.*',
+  'PROCESS-PATH-REGEX,^.*/node_modules/@anthropic-ai/.*',
+  'PROCESS-PATH-REGEX,^.*/Caskroom/claude-code[^/]*/.*',
+  'PROCESS-PATH-REGEX,^.*/extensions/anthropic\\.claude-code-[^/]+/.*',
+  'PROCESS-NAME,claude',
+  'PROCESS-NAME-REGEX,(?i)^claude\\.exe$',
+  'PROCESS-PATH-REGEX,(?i)^.*\\\\(?:AnthropicClaude|Claude_[^\\\\]+)\\\\.*',
+]
+
+/** Claude Code and the commands it starts enter here; this port leads only to the connection chosen for Claude. */
+export const claudePort = 17897
+
+function claudeRules(target: string): string[] {
+  return [
+    ...claudeDomains.map((value) => `DOMAIN-SUFFIX,${value},${target}`),
+    ...claudeNetworks.map(
+      (value) =>
+        `${value.includes(':') ? 'IP-CIDR6' : 'IP-CIDR'},${value},${target},no-resolve`,
+    ),
+    ...claudePrograms.map((rule) => `${rule},${target}`),
+  ]
+}
 
 // A page of these services loads its video, images and scripts from the other domains of its group,
 // which otherwise follow the browser's own rule.
@@ -118,6 +165,7 @@ const serviceDomains = [
     'discordcdn.com',
   ],
   ['chatgpt.com', 'openai.com', 'oaistatic.com', 'oaiusercontent.com'],
+  claudeDomains,
 ]
 
 const invalidField = /[,\r\n]/
@@ -366,6 +414,9 @@ export function connectionUsers(
     ...(targetSource(workspace.defaultTarget) === id
       ? ['остальные программы']
       : []),
+    ...(workspace.claude && targetSource(workspace.claude.target) === id
+      ? ['Claude целиком']
+      : []),
     ...workspace.routes
       .filter((route) => targetSource(route.target) === id)
       .map((route) => route.name),
@@ -415,6 +466,14 @@ export function compileWorkspace(
     return connectionTarget(source.id)
   }
   const defaultTarget = resolve(workspace.defaultTarget)
+  let claude: string | undefined
+  try {
+    if (workspace.claude) claude = resolve(workspace.claude.target)
+  } catch {
+    throw new Error(
+      '«Claude целиком»: выбранный VPN больше недоступен. Выбери другое подключение.',
+    )
+  }
   const chains: Record<string, string> = {}
   for (const [id, via] of Object.entries(workspace.chains ?? {})) {
     const connection = connections.find((item) => item.id === id)
@@ -447,6 +506,11 @@ export function compileWorkspace(
       'IP-CIDR,100.64.0.0/10,DIRECT,no-resolve',
       'IP-CIDR6,fd7a:115c:a1e0::/48,DIRECT,no-resolve',
     )
+  }
+  // Above every site and program of the owner and above the Russian list: nothing of Claude leaves another way.
+  for (const rule of claude ? claudeRules(claude) : []) {
+    seen.add(rule.slice(0, rule.lastIndexOf(`,${claude}`)))
+    rules.push(rule)
   }
   const addRoute = (route: AppRoute) => {
     let target: string
@@ -662,6 +726,20 @@ export function compileWorkspace(
       },
       'skip-domain': ['+.ts.net', '+.push.apple.com'],
     },
+    // A request to this port skips the rules; with the core stopped the port is closed, so nothing leaves directly.
+    ...(claude
+      ? {
+          listeners: [
+            {
+              name: 'claude',
+              type: 'mixed',
+              listen: '127.0.0.1',
+              port: claudePort,
+              proxy: claude,
+            },
+          ],
+        }
+      : {}),
     proxies,
     'proxy-providers': providers,
     'proxy-groups': groups,

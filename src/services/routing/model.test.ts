@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest'
 
 import {
+  claudePort,
   compileWorkspace,
   connectionTarget,
+  connectionUsers,
   emptyWorkspace,
   noLinkKey,
   readConnection,
@@ -402,5 +404,127 @@ describe('personal routing compilation', () => {
         },
       ]),
     ).toThrow('Tailscale')
+  })
+
+  it('sends everything of Claude one way, above the owner sites, programs and the Russian list', () => {
+    const server = serverConnection(
+      readConnection('s', 'VPS', {
+        proxies: [
+          { name: 'VPS', type: 'socks5', server: '100.64.0.10', port: 1080 },
+          { name: 'Через интернет', type: 'vless', server: '203.0.113.9' },
+        ],
+      }),
+      'auto',
+      'utun4',
+    )
+    const target = connectionTarget('s')
+    const workspace = {
+      ...emptyWorkspace(),
+      sourceIds: ['s'],
+      claude: { target },
+      routes: [
+        { ...route, id: 'site', match: 'domain' as const, value: 'claude.ai' },
+        { ...route, id: 'app', value: '/Applications/Claude.app' },
+      ],
+    }
+    const result = compileWorkspace(workspace, [server])
+    const claude = result.rules.filter((rule) => rule.includes(`,${target}`))
+    const position = (start: string) =>
+      result.rules.findIndex((rule) => rule.startsWith(start))
+    expect(result.rules[2]).toBe(`DOMAIN-SUFFIX,anthropic.com,${target}`)
+    expect(claude).toContain(`DOMAIN-SUFFIX,claude.ai,${target}`)
+    expect(claude).toContain(`IP-CIDR,160.79.104.0/23,${target},no-resolve`)
+    expect(claude).toContain(`IP-CIDR6,2607:6bc0::/48,${target},no-resolve`)
+    // The owner's own claude.ai site would be unreachable below, so it is dropped rather than left to mislead.
+    expect(result.rules).not.toContain('DOMAIN-SUFFIX,claude.ai,DIRECT')
+    expect(position('DOMAIN-SUFFIX,ru,')).toBeGreaterThan(
+      result.rules.lastIndexOf(claude.at(-1)!),
+    )
+    expect(position('PROCESS-PATH-REGEX,^(?:')).toBeGreaterThan(
+      position('DOMAIN-SUFFIX,ru,'),
+    )
+    const matches = (path: string) =>
+      claude.some((rule) => {
+        const [kind, pattern] = rule.split(',')
+        const name = path.split(/[/\\\\]/).pop()!
+        if (kind === 'PROCESS-NAME') return name === pattern
+        const insensitive = pattern.startsWith('(?i)')
+        const regex = new RegExp(
+          pattern.replace('(?i)', ''),
+          insensitive ? 'i' : '',
+        )
+        return (
+          (kind === 'PROCESS-PATH-REGEX' && regex.test(path)) ||
+          (kind === 'PROCESS-NAME-REGEX' && regex.test(name))
+        )
+      })
+    for (const path of [
+      '/Applications/Claude.app/Contents/MacOS/Claude',
+      '/Applications/Claude.app/Contents/Frameworks/Claude Helper.app/Contents/MacOS/Claude Helper',
+      '/Applications/Claude.app/Contents/Frameworks/Squirrel.framework/Resources/ShipIt',
+      '/Users/me/Applications/Claude.app/Contents/MacOS/Claude',
+      '/Users/me/Library/Application Support/Claude/claude-code/2.1.322/claude',
+      '/Users/me/.local/share/claude/versions/2.1.322',
+      '/opt/homebrew/lib/node_modules/@anthropic-ai/claude-code-darwin-arm64/claude',
+      '/opt/homebrew/Caskroom/claude-code/2.1.322/claude',
+      '/Users/me/.vscode/extensions/anthropic.claude-code-2.1.322/resources/native-binary/claude',
+      'C:\\Users\\me\\.local\\bin\\claude.exe',
+      'C:\\Users\\me\\AppData\\Local\\AnthropicClaude\\app-1.2.3\\Claude.exe',
+      'C:\\Program Files\\WindowsApps\\Claude_1.2.3.0_x64__pzs8sxrjxfjjc\\app\\resources\\cowork-svc.exe',
+    ])
+      expect(matches(path), path).toBe(true)
+    for (const path of [
+      '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+      '/Applications/Claudette.app/Contents/MacOS/Claudette',
+      '/usr/bin/curl',
+      '/opt/homebrew/bin/node',
+      'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
+    ])
+      expect(matches(path), path).toBe(false)
+    expect(result.listeners).toEqual([
+      {
+        name: 'claude',
+        type: 'mixed',
+        listen: '127.0.0.1',
+        port: claudePort,
+        proxy: target,
+      },
+    ])
+    // Tailscale first, the internet way second, and no direct way out when both are down.
+    expect(
+      result['proxy-groups'].find((group) => group.name === target),
+    ).toMatchObject({
+      type: 'fallback',
+      proxies: [`${target}/VPS`, `${target}/Через интернет`],
+    })
+    expect(connectionUsers('s', workspace, [])).toContain('Claude целиком')
+    expect(compileWorkspace(emptyWorkspace(), [])).not.toHaveProperty(
+      'listeners',
+    )
+    expect(() =>
+      compileWorkspace(
+        { ...emptyWorkspace(), claude: { target: connectionTarget('gone') } },
+        [],
+      ),
+    ).toThrow('Claude целиком')
+  })
+
+  it('sends the other Claude domains with claude.ai chosen as a plain site', () => {
+    const result = compileWorkspace(
+      {
+        ...emptyWorkspace(),
+        routes: [
+          {
+            ...route,
+            match: 'domain' as const,
+            value: 'claude.ai',
+            target: 'REJECT',
+          },
+        ],
+      },
+      [],
+    )
+    expect(result.rules).toContain('DOMAIN-SUFFIX,anthropic.com,REJECT')
+    expect(result.rules).toContain('DOMAIN-SUFFIX,claudeusercontent.com,REJECT')
   })
 })
