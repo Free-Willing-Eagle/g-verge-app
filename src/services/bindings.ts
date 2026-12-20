@@ -29,7 +29,7 @@ export const commands = {
   stopTailscaleDns: () => __TAURI_INVOKE<null>('stop_tailscale_dns'),
   /**  State of the system rule that keeps Claude from leaving past G Verge. */
   claudeGuardState: () => __TAURI_INVOKE<string>('claude_guard_state'),
-  /**  Turns the rule on or off. The Mac password is asked only when the rule has to be installed. */
+  /**  Turns the rule on or off. The Mac password is asked only when the rule has to be installed or does not answer. */
   setClaudeGuard: (enabled: boolean) =>
     __TAURI_INVOKE<string>('set_claude_guard', { enabled }),
   getSystemHostname: () => __TAURI_INVOKE<string>('get_system_hostname'),

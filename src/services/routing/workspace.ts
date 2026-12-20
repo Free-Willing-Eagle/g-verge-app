@@ -9,6 +9,7 @@ import {
 } from 'tauri-plugin-mihomo-api'
 
 import {
+  claudeGuardState,
   createProfile,
   deleteProfile,
   getNetworkInterfacesInfo,
@@ -18,8 +19,10 @@ import {
   patchClashMode,
   readProfileFile,
   saveProfileFile,
+  setClaudeGuard,
 } from '@/services/cmds'
 import { mutate } from '@/services/mutate'
+import { revalidateQuery } from '@/services/query-client'
 import parseUri from '@/utils/uri-parser'
 
 import { withClaudeProxy } from './claude-code'
@@ -129,26 +132,100 @@ export async function loadWorkspace() {
   }
 }
 
-/** Claude Code takes its proxy from its own settings file, not from the system. */
-async function syncClaudeCode(on: boolean) {
+/** The reason «Claude только через G Verge» could not be switched on; nothing was saved. */
+export class ClaudeOnlyRefused extends Error {}
+
+const guardOn = (state: string) => state === 'on' || state === 'outdated:on'
+const askedKey = 'g-verge-claude-only-asked'
+
+/**
+ * Claude Code takes its proxy from its own settings file, not from the system.
+ * `check` only reads; `optional` accepts a computer without Claude Code.
+ */
+async function syncClaudeCode(
+  on: boolean,
+  { check = false, optional = false } = {},
+) {
   const folder = await join(await homeDir(), '.claude')
   const file = await join(folder, 'settings.json')
   const present = await exists(file)
   if (!present && !on) return
-  if (!present && !(await exists(folder)))
+  if (!present && !(await exists(folder))) {
+    if (optional) return
     throw new Error(
       'Claude Code на этом компьютере не найден (нет папки .claude). Запусти его один раз или выключи «Claude Code только через G Verge».',
     )
+  }
   const updated = withClaudeProxy(
     present ? new TextDecoder().decode(await readFile(file)) : null,
     on,
   )
-  if (updated !== null) await writeFile(file, new TextEncoder().encode(updated))
+  if (updated !== null && !check)
+    await writeFile(file, new TextEncoder().encode(updated))
 }
 
-export async function applyWorkspace(workspace: Workspace) {
+/** Both halves or none: the system guard stands before the choice is saved and the proxy is written. */
+async function requireClaudeGuard() {
+  const state = await claudeGuardState()
+  if (state === 'unsupported') return
+  try {
+    await syncClaudeCode(true, { check: true, optional: true })
+  } catch (error) {
+    throw new ClaudeOnlyRefused(
+      `${error instanceof Error ? error.message : ''} Выбор не сохранен.`,
+    )
+  }
+  if (guardOn(state)) return
+  const reason = await setClaudeGuard(true).catch(String)
+  await revalidateQuery('claude-guard')
+  if (reason === 'on') return
+  throw new ClaudeOnlyRefused(
+    `${
+      reason === 'canceled'
+        ? 'Пароль Mac не введен, поэтому «Claude только через G Verge» не включен.'
+        : reason === 'foreign'
+          ? '«Claude только через G Verge» не включен: другая программа заменила системные правила фильтра macOS. Выключи ее защиту от утечек и повтори.'
+          : '«Claude только через G Verge» не включен: запрет в macOS не встал. Повтори еще раз.'
+    } Выбор не сохранен.`,
+  )
+}
+
+let reconciled = false
+/**
+ * Once per launch: a computer where only one half is on gets both. The password is asked a single time;
+ * after a refusal the page shows the state and a button instead.
+ * Returns the choice for Claude when it was changed here.
+ */
+export async function reconcileClaudeOnly(workspace: Workspace) {
+  if (reconciled) return
+  reconciled = true
+  if (!workspace.claude) return
+  const state = await claudeGuardState()
+  if (state === 'unsupported') return
+  if (!workspace.claude.code) {
+    if (!guardOn(state)) return
+    const claude = { ...workspace.claude, code: true }
+    await applyWorkspace({ ...workspace, claude })
+    return claude
+  }
+  if (guardOn(state)) {
+    // Claude Code may have been installed since the choice was saved.
+    await syncClaudeCode(true, { optional: true })
+  } else if (!localStorage.getItem(askedKey)) {
+    localStorage.setItem(askedKey, '1')
+    await setClaudeGuard(true).finally(() => revalidateQuery('claude-guard'))
+  }
+}
+
+/** `wasClaudeOnly` tells that the saved choice had the switch on, so turning it off lifts the system guard too. */
+export async function applyWorkspace(
+  workspace: Workspace,
+  wasClaudeOnly = false,
+) {
   return mutate(
     async () => {
+      const code = !!workspace.claude?.code
+      if (code) await requireClaudeGuard()
       const before = await getProfiles()
       const sources = before.items ?? []
       const tailscale = await findTailscaleInterface()
@@ -232,14 +309,22 @@ export async function applyWorkspace(workspace: Workspace) {
       // Open connections keep their old route; programs reconnect through the new one.
       await closeAllConnections().catch(() => undefined)
       // Only after the core opened the port: an earlier write would leave Claude Code without a way out.
-      const code = !!workspace.claude?.code
+      const guard = await claudeGuardState()
       try {
-        await syncClaudeCode(code)
+        await syncClaudeCode(code, { optional: guard !== 'unsupported' })
       } catch (error) {
         if (code)
           throw new Error(
             `Выбор сохранен, но настройка Claude Code не записана. ${error instanceof Error ? error.message : ''}`,
             { cause: error },
+          )
+      }
+      if (wasClaudeOnly && !code && guardOn(guard)) {
+        const left = await setClaudeGuard(false).catch(String)
+        await revalidateQuery('claude-guard')
+        if (!left.endsWith('off'))
+          throw new Error(
+            'Выбор сохранен, но запрет в macOS не снят. Нажми «Снять запрет» ниже, в блоке «Claude целиком».',
           )
       }
       return managed.uid

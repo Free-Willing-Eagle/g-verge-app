@@ -54,7 +54,7 @@
 
 **🍎 macOS**
 
-- macOS 新增「Claude 整体」中的系统级禁止开关：G Verge 关闭、崩溃或尚未启动时，Mac 也不会直连 Anthropic，其他网络不受影响
+- macOS 新增「Claude 整体」中的「Claude 仅经 G Verge」开关：G Verge 关闭、崩溃或尚未启动时，Mac 也不会直连 Anthropic，并同时设置 Claude Code，Mac 密码只需输入一次
 
 </details>
 

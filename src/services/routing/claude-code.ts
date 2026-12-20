@@ -35,7 +35,7 @@ export function withClaudeProxy(text: string | null, on: boolean) {
   if (on) {
     if (proxyKeys.some((key) => key in next && next[key] !== proxy))
       throw new Error(
-        'В настройках Claude Code уже указан другой прокси. G Verge его не меняет: убери его или выключи «Claude Code только через G Verge».',
+        'В настройках Claude Code (файл settings.json в папке .claude) уже указан другой прокси, G Verge его не меняет. Убери его или выключи переключатель «только через G Verge».',
       )
     for (const key of proxyKeys) next[key] = proxy
     for (const key of directKeys) next[key] ??= direct

@@ -18,30 +18,59 @@ fn script_version() -> &'static str {
         .unwrap_or_default()
 }
 
+fn now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |since| since.as_secs())
+}
+
+/// The last record of the guard: its state, marked when another version of the script wrote it, and the moment.
+fn record() -> Option<(String, u64)> {
+    let text = fs::read_to_string(Path::new(HOME).join("state")).ok()?;
+    let mut fields = text.split_whitespace();
+    let state = fields.next().unwrap_or("failed");
+    let installed = fields.next().unwrap_or_default();
+    let checked = fields.next().and_then(|value| value.parse().ok()).unwrap_or(0);
+    let state = if installed == script_version() {
+        state.to_owned()
+    } else {
+        format!("outdated:{state}")
+    };
+    Some((state, checked))
+}
+
 fn read_state() -> String {
     if !cfg!(target_os = "macos") {
         return "unsupported".to_owned();
     }
-    let Ok(text) = fs::read_to_string(Path::new(HOME).join("state")) else {
-        return "absent".to_owned();
-    };
-    let mut fields = text.split_whitespace();
-    let state = fields.next().unwrap_or("failed");
-    let installed = fields.next().unwrap_or_default();
-    let checked = fields.next().and_then(|value| value.parse::<u64>().ok()).unwrap_or(0);
-    let now = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |since| since.as_secs());
-    let state = if now.saturating_sub(checked) > STALE_SECS {
-        "failed"
-    } else {
-        state
-    };
-    if installed == script_version() {
-        state.to_owned()
-    } else {
-        format!("outdated:{state}")
+    match record() {
+        None => "absent".to_owned(),
+        Some((state, checked)) if now().saturating_sub(checked) > STALE_SECS => {
+            let outdated = if state.starts_with("outdated:") {
+                "outdated:"
+            } else {
+                ""
+            };
+            format!("{outdated}failed")
+        }
+        Some((state, _)) => state,
     }
+}
+
+/// launchd starts the guard on any change inside its control folder, so a living guard renews its record
+/// without the Mac password. None means that it did not answer.
+fn refresh() -> Option<String> {
+    let asked = now();
+    let poke = Path::new(HOME).join("control/poke");
+    fs::write(&poke, "").ok()?;
+    let _ = fs::remove_file(&poke);
+    for _ in 0..10 {
+        sleep(Duration::from_millis(500));
+        if record().is_some_and(|(_, checked)| checked >= asked) {
+            return Some(read_state());
+        }
+    }
+    None
 }
 
 fn install() -> Result<(), String> {
@@ -77,12 +106,20 @@ fn install() -> Result<(), String> {
 #[tauri::command]
 #[specta::specta]
 pub async fn claude_guard_state() -> String {
-    tauri::async_runtime::spawn_blocking(read_state)
-        .await
-        .unwrap_or_else(|_| "failed".to_owned())
+    tauri::async_runtime::spawn_blocking(|| {
+        let state = read_state();
+        // A Mac that slept keeps an old record although the guard is alive.
+        if state.ends_with("failed") {
+            refresh().unwrap_or(state)
+        } else {
+            state
+        }
+    })
+    .await
+    .unwrap_or_else(|_| "failed".to_owned())
 }
 
-/// Turns the rule on or off. The Mac password is asked only when the rule has to be installed.
+/// Turns the rule on or off. The Mac password is asked only when the rule has to be installed or does not answer.
 #[tauri::command]
 #[specta::specta]
 pub async fn set_claude_guard(enabled: bool) -> Result<String, String> {
@@ -94,10 +131,19 @@ pub async fn set_claude_guard(enabled: bool) -> Result<String, String> {
                 return Ok(before);
             }
             fs::write(&switch, "").map_err(|_| "failed".to_owned())?;
-        } else if matches!(before.as_str(), "on" | "off") {
-            let _ = fs::remove_file(&switch);
         } else {
-            install()?;
+            let _ = fs::remove_file(&switch);
+            let answer = if before == "absent" || before.starts_with("outdated:") {
+                None
+            } else {
+                refresh()
+            };
+            match answer.as_deref() {
+                None => install()?,
+                // The guard itself names what stops it; installing it anew would ask the password for nothing.
+                Some(reason @ ("foreign" | "failed")) => return Err(reason.to_owned()),
+                Some(_) => {}
+            }
         }
         let wanted = if enabled { "on" } else { "off" };
         // launchd starts the guard on the change of the switch within a few seconds.

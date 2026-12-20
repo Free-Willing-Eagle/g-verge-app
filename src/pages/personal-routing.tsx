@@ -4,10 +4,8 @@ import {
   Autocomplete,
   Box,
   Button,
-  Checkbox,
   CircularProgress,
   Divider,
-  FormControlLabel,
   Stack,
   TextField,
   Typography,
@@ -16,7 +14,7 @@ import { useState } from 'react'
 import { useNavigate } from 'react-router'
 
 import { BasePage } from '@/components/base'
-import { ClaudeGuard } from '@/components/routing/claude-guard'
+import { ClaudeOnly } from '@/components/routing/claude-only'
 import { RouteChoice } from '@/components/routing/route-choice'
 import { SaveChoiceButton } from '@/components/routing/save-choice-button'
 import { useRoutingWorkspace } from '@/hooks/use-routing-workspace'
@@ -206,30 +204,13 @@ export default function PersonalRoutingPage() {
               главнее выбора для отдельных программ и сайтов. Если подключение
               недоступно, Claude остается без интернета.
             </Typography>
-            {claude && (
-              <>
-                <FormControlLabel
-                  sx={{ mt: 1 }}
-                  control={
-                    <Checkbox
-                      checked={!!claude.code}
-                      onChange={(_, code) =>
-                        change({ claude: { ...claude, code } })
-                      }
-                    />
-                  }
-                  label="Claude Code только через G Verge"
-                />
-                <Typography variant="body2" color="text.secondary">
-                  G Verge впишет свой адрес в настройки Claude Code (файл
-                  settings.json в папке .claude). Claude Code и команды, которые
-                  он запускает, пойдут только через это подключение. Пока G
-                  Verge выключена, Claude Code не выйдет в интернет. Открытый
-                  Claude Code после сохранения запусти заново.
-                </Typography>
-              </>
-            )}
-            <ClaudeGuard />
+            <ClaudeOnly
+              claude={claude}
+              saved={!!data?.workspace.claude?.code}
+              onChange={(code) =>
+                claude && change({ claude: { ...claude, code } })
+              }
+            />
           </Box>
           <Box sx={{ width: { xs: '100%', sm: 260 } }}>
             <RouteChoice

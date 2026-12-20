@@ -114,6 +114,7 @@ mockIPC((command, args) => {
             version: 1,
             defaultTarget: 'DIRECT',
             preserveTailscale: true,
+            claude: { target: 'connection-main', code: true },
             sourceIds: ['main', 'spare', 'blocked', 'cleared'],
             chains: { blocked: 'connection-main' },
             siteLists: [
