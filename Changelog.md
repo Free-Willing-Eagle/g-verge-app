@@ -52,6 +52,10 @@
 - 新增应用关闭时的连接检查：内核卡住或切换网络后，在后台静默打开应用自动修复
 - 新增「程序」页的「Claude 整体」：Claude 应用、Cowork、Claude Code 与 Anthropic 网站统一走所选连接，连接不可用时不会改走直连
 
+**🍎 macOS**
+
+- macOS 新增「Claude 整体」中的系统级禁止开关：G Verge 关闭、崩溃或尚未启动时，Mac 也不会直连 Anthropic，其他网络不受影响
+
 </details>
 
 <details>

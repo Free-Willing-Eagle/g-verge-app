@@ -518,3 +518,8 @@ export const openRemoteApplication = (application: 'tailscale' | 'windows') =>
 export const tailscaleTakesDns = () => commands.tailscaleTakesDns()
 
 export const stopTailscaleDns = () => commands.stopTailscaleDns()
+
+export const claudeGuardState = () => commands.claudeGuardState()
+
+export const setClaudeGuard = (enabled: boolean) =>
+  commands.setClaudeGuard(enabled)

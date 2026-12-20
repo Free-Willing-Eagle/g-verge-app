@@ -16,6 +16,7 @@ import { useState } from 'react'
 import { useNavigate } from 'react-router'
 
 import { BasePage } from '@/components/base'
+import { ClaudeGuard } from '@/components/routing/claude-guard'
 import { RouteChoice } from '@/components/routing/route-choice'
 import { SaveChoiceButton } from '@/components/routing/save-choice-button'
 import { useRoutingWorkspace } from '@/hooks/use-routing-workspace'
@@ -228,6 +229,7 @@ export default function PersonalRoutingPage() {
                 </Typography>
               </>
             )}
+            <ClaudeGuard />
           </Box>
           <Box sx={{ width: { xs: '100%', sm: 260 } }}>
             <RouteChoice

@@ -85,6 +85,8 @@ mockIPC((command, args) => {
       }
     case 'tailscale_takes_dns':
       return false
+    case 'claude_guard_state':
+      return 'on'
     case 'plugin:updater|check':
       return { rid: 1, currentVersion: '1.0.5', version: '1.0.6', rawJson: {} }
     case 'list_installed_apps':
