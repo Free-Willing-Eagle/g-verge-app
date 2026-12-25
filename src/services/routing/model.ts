@@ -52,6 +52,8 @@ export type Workspace = {
   chains?: Record<string, string>
   serverModes?: Record<string, ServerMode>
   russiaDirect?: boolean
+  /** The owner's changes to the Russian list: sites added to it and sites taken out of it. */
+  russia?: { add?: Site[]; skip?: Site[] }
   siteLists?: SiteList[]
   /** One choice for everything Claude; `code` also ties Claude Code to it through its own settings file. */
   claude?: { target: string; code?: boolean }
@@ -72,13 +74,36 @@ export const emptyWorkspace = (): Workspace => ({
 })
 
 // Russian banks and government services often refuse foreign addresses.
-const russiaRules = [
-  'DOMAIN-SUFFIX,ru,DIRECT',
-  'DOMAIN-SUFFIX,su,DIRECT',
-  'DOMAIN-SUFFIX,xn--p1ai,DIRECT',
-  'GEOSITE,category-ru,DIRECT',
-  'GEOIP,RU,DIRECT,no-resolve',
+const russiaConditions = [
+  'DOMAIN-SUFFIX,ru',
+  'DOMAIN-SUFFIX,su',
+  'DOMAIN-SUFFIX,xn--p1ai',
+  'GEOSITE,category-ru',
+  'GEOIP,RU',
 ]
+
+function russiaRules({ add = [], skip = [] }: Workspace['russia'] = {}) {
+  // A site taken out of the list falls through to the rule of its program, as if the list never knew it.
+  const build = (condition: string, removed: Site[]) => {
+    const noResolve = condition.startsWith('GEOIP') ? ',no-resolve' : ''
+    return removed.length
+      ? `AND,((${condition}${noResolve}),${removed
+          .map((site) => `(NOT,((DOMAIN-SUFFIX,${site.value})))`)
+          .join(',')}),DIRECT`
+      : `${condition},DIRECT${noResolve}`
+  }
+  return [
+    ...[...add]
+      .sort((a, b) => b.value.length - a.value.length)
+      .map((site) =>
+        build(
+          `DOMAIN-SUFFIX,${site.value}`,
+          skip.filter((item) => isSubdomain(item.value, site.value)),
+        ),
+      ),
+    ...russiaConditions.map((condition) => build(condition, skip)),
+  ]
+}
 
 const firefoxCanary = 'use-application-dns.net'
 
@@ -587,7 +612,7 @@ export function compileWorkspace(
     )
     .forEach(addRoute)
   // Chosen sites and lists stay above the Russian list; programs come after it.
-  if (workspace.russiaDirect) rules.push(...russiaRules)
+  if (workspace.russiaDirect) rules.push(...russiaRules(workspace.russia))
   enabled.filter((item) => item.match !== 'domain').forEach(addRoute)
   rules.push(`MATCH,${defaultTarget}`)
 

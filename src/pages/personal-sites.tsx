@@ -25,6 +25,7 @@ import { useNavigate } from 'react-router'
 
 import { BasePage } from '@/components/base'
 import { RouteChoice } from '@/components/routing/route-choice'
+import { RussianSitesDialog } from '@/components/routing/russian-sites-dialog'
 import { SaveChoiceButton } from '@/components/routing/save-choice-button'
 import { SiteListDialog } from '@/components/routing/site-list-dialog'
 import { useRoutingWorkspace } from '@/hooks/use-routing-workspace'
@@ -73,6 +74,7 @@ export default function PersonalSitesPage() {
     text?: string
     target?: string
   } | null>(null)
+  const [russian, setRussian] = useState(false)
   const [expanded, setExpanded] = useState<string[]>([])
   const [copied, setCopied] = useState('')
   if (isPending || !draft || !data)
@@ -113,6 +115,8 @@ export default function PersonalSitesPage() {
       rootOf(a).name.localeCompare(rootOf(b).name, 'ru') ||
       (path(a) < path(b) ? -1 : 1),
   )
+  const russianChanges =
+    (draft.russia?.add?.length ?? 0) + (draft.russia?.skip?.length ?? 0)
   const typed = readAddress(site)
   const typedOwner = typed && siteOwner(draft, typed.value)
   // Several addresses typed into the one-site field become a list.
@@ -475,8 +479,26 @@ export default function PersonalSitesPage() {
             открываются напрямую, даже в программах с VPN. Сайты из списка выше
             важнее.
           </Typography>
+          {draft.russiaDirect && (
+            <Button
+              size="small"
+              variant="outlined"
+              onClick={() => setRussian(true)}
+              sx={{ mt: 1.5 }}
+            >
+              Открыть список
+              {russianChanges > 0 && `, твоих изменений ${russianChanges}`}
+            </Button>
+          )}
         </Box>
       </Stack>
+      {russian && (
+        <RussianSitesDialog
+          workspace={draft}
+          onChange={change}
+          onClose={() => setRussian(false)}
+        />
+      )}
       {dialog && (
         <SiteListDialog
           list={dialog.list}
