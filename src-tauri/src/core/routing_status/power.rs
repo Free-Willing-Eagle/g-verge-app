@@ -129,6 +129,10 @@ async fn try_turn_on() -> Result<(), String> {
     })
     .await;
     if !tunnel {
+        // Another VPN that holds the routes is the usual reason, and the owner can fix it.
+        if let Some(reason) = cmd::foreign_tunnel().await {
+            return Err(reason);
+        }
         return Err(format!(
             "{OS} не дала создать подключение. Перезапусти G Verge и включи снова."
         ));

@@ -528,3 +528,51 @@ describe('personal routing compilation', () => {
     expect(result.rules).toContain('DOMAIN-SUFFIX,claudeusercontent.com,REJECT')
   })
 })
+
+describe('DNS upstream', () => {
+  const sources = [
+    readConnection('vpn', 'VPN', {
+      proxies: [{ name: 'a', type: 'socks5', server: '127.0.0.1', port: 1 }],
+    }),
+  ]
+  type Dns = Record<string, unknown> & {
+    nameserver: string[]
+    'nameserver-policy': Record<string, unknown>
+  }
+  const dns = (patch: object) =>
+    compileWorkspace({ ...emptyWorkspace(), ...patch }, sources).dns as Dns
+
+  it('leaves through the VPN chosen for anything', () => {
+    for (const patch of [
+      { defaultTarget: connectionTarget('vpn') },
+      {
+        routes: [
+          {
+            id: 'a',
+            name: 'Safari',
+            match: 'app',
+            value: '/Applications/Safari.app',
+            target: connectionTarget('vpn'),
+            enabled: true,
+          },
+        ],
+      },
+    ]) {
+      const result = dns(patch)
+      expect(
+        result.nameserver.every((item) => item.endsWith('#connection-vpn')),
+      ).toBe(true)
+      // The server's own name and direct sites must not depend on the VPN.
+      expect(String(result['proxy-server-nameserver'])).not.toContain('#')
+      expect(String(result['direct-nameserver'])).not.toContain('#')
+      expect(String(result['nameserver-policy']['+.local'])).not.toContain('#')
+      expect(result['nameserver-policy']['+.ts.net']).toBe('100.100.100.100')
+    }
+  })
+
+  it('stays direct while no VPN is chosen', () => {
+    const result = dns({})
+    expect(String(result.nameserver)).not.toContain('#')
+    expect(result['direct-nameserver']).toBeUndefined()
+  })
+})

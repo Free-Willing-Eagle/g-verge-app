@@ -197,9 +197,20 @@ pub async fn stop_tailscale_dns() -> Result<(), String> {
         .ok_or_else(|| "Tailscale is not installed".to_owned())?;
     let cli = Path::new(&tailscale.path).join("Contents/MacOS/Tailscale");
     let status = tauri::async_runtime::spawn_blocking(move || {
-        std::process::Command::new(cli)
+        // Without the variable the binary inside the app may start as the app and never return.
+        let mut child = std::process::Command::new(cli)
+            .env("TAILSCALE_BE_CLI", "1")
             .args(["set", "--accept-dns=false"])
-            .status()
+            .spawn()?;
+        for _ in 0..100 {
+            if let Some(status) = child.try_wait()? {
+                return Ok(status);
+            }
+            std::thread::sleep(std::time::Duration::from_millis(200));
+        }
+        let _ = child.kill();
+        let _ = child.wait();
+        Err(std::io::Error::from(std::io::ErrorKind::TimedOut))
     })
     .await
     .map_err(|_| "Could not run Tailscale".to_owned())?

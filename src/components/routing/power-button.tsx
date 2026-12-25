@@ -13,7 +13,11 @@ import { useRoutingStatus } from '@/hooks/use-routing-status'
 import { useRoutingWorkspace } from '@/hooks/use-routing-workspace'
 import { useVerge } from '@/hooks/use-verge'
 import type { RoutingState } from '@/services/bindings'
-import { setRoutingEnabled, stopTailscaleDns } from '@/services/cmds'
+import {
+  setRoutingEnabled,
+  stopTailscaleDns,
+  tailscaleTakesDns,
+} from '@/services/cmds'
 import { revalidateQuery } from '@/services/query-client'
 import { deviceOs } from '@/services/routing/platform'
 
@@ -27,6 +31,10 @@ const colors: Record<RoutingState, string> = {
 }
 
 type Action = 'on' | 'off' | 'dns'
+type DnsFix = { kind: 'info' | 'success' | 'error'; text: string }
+
+const dnsByHand =
+  'Открой Tailscale, затем настройки, и выключи «Use Tailscale DNS settings».'
 
 const actionLabels: Record<Action, string> = {
   on: 'Включаю…',
@@ -40,6 +48,13 @@ export function PowerButton({ compact }: { compact: boolean }) {
   const status = useRoutingStatus()
   const [action, setAction] = useState<Action | null>(null)
   const [error, setError] = useState('')
+  const [dnsFix, setDnsFix] = useState<DnsFix | null>(null)
+  const [shownState, setShownState] = useState(status.state)
+  // A failure to switch on is out of date once the connection works.
+  if (shownState !== status.state) {
+    setShownState(status.state)
+    if (status.state === 'on') setError('')
+  }
   const busy = action !== null
 
   const turnOn = async () => {
@@ -76,22 +91,34 @@ export function PowerButton({ compact }: { compact: boolean }) {
     }
   }
 
-  // Tailscale gets a new device name after a restart; re-saving rebinds the server exit to it.
   const fixDns = async () => {
     setAction('dns')
-    setError('')
+    setDnsFix({ kind: 'info', text: 'Исправляю, это займет до полминуты…' })
     try {
       await stopTailscaleDns()
+      // macOS applies the change a few seconds after Tailscale accepts it.
+      let taken = true
+      for (let attempt = 0; taken && attempt < 10; attempt++) {
+        await new Promise((resolve) => setTimeout(resolve, 1000))
+        taken = await tailscaleTakesDns()
+      }
       await revalidateQuery(['personal-routing-extras'])
-    } catch {
-      setError(
-        'Не удалось исправить DNS. Открой Tailscale и выключи «Use Tailscale DNS settings».',
+      setDnsFix(
+        taken
+          ? { kind: 'error', text: `Не помогло. ${dnsByHand}` }
+          : {
+              kind: 'success',
+              text: 'Готово: Tailscale больше не перехватывает DNS.',
+            },
       )
+    } catch {
+      setDnsFix({ kind: 'error', text: `Не получилось. ${dnsByHand}` })
     } finally {
       setAction(null)
     }
   }
 
+  // Tailscale gets a new device name after a restart; re-saving rebinds the server exit to it.
   const rebind = useEffectEvent(() => {
     if (!busy && !dirty) void save()
   })
@@ -110,7 +137,9 @@ export function PowerButton({ compact }: { compact: boolean }) {
   return (
     <Box sx={{ px: compact ? 1 : 2, pb: 2 }}>
       <Tooltip
-        title={compact ? error || `${status.title}. ${label}` : ''}
+        title={
+          compact ? status.foreign || error || `${status.title}. ${label}` : ''
+        }
         placement="right"
       >
         <ButtonBase
@@ -174,7 +203,25 @@ export function PowerButton({ compact }: { compact: boolean }) {
           </Button>
         </Box>
       )}
-      {error && !compact && (
+      {dnsFix && !compact && (
+        <Typography
+          variant="caption"
+          role="status"
+          sx={{ display: 'block', mt: 1, color: `${dnsFix.kind}.main` }}
+        >
+          {dnsFix.text}
+        </Typography>
+      )}
+      {status.foreign && !compact && (
+        <Typography
+          variant="caption"
+          role="alert"
+          sx={{ display: 'block', mt: 1, color: 'error.main' }}
+        >
+          {status.foreign}
+        </Typography>
+      )}
+      {error && error !== status.foreign && !compact && (
         <Typography
           variant="caption"
           role="alert"

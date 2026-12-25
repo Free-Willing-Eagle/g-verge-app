@@ -85,6 +85,8 @@ mockIPC((command, args) => {
       }
     case 'tailscale_takes_dns':
       return false
+    case 'foreign_tunnel':
+      return null
     case 'claude_guard_state':
       return 'on'
     case 'plugin:updater|check':

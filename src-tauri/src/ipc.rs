@@ -20,6 +20,8 @@ pub fn builder() -> tauri_specta::Builder<tauri::Wry> {
             cmd::open_remote_application,
             cmd::tailscale_takes_dns,
             cmd::stop_tailscale_dns,
+            cmd::fetch_server_link,
+            cmd::foreign_tunnel,
             cmd::claude_guard_state,
             cmd::set_claude_guard,
             cmd::get_system_hostname,

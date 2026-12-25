@@ -54,12 +54,19 @@ export function useRoutingWorkspace() {
       return false
     }
   }
+  // For saves after a wait: edits the owner made meanwhile are never saved behind their back.
+  const saveIfClean = async () => {
+    const now = routingDraft.current()
+    if (!now.draft || now.saved !== JSON.stringify(now.draft)) return false
+    return save(now.draft)
+  }
   return {
     ...query,
     ...state,
     loadError: query.error,
     dirty: !!state.draft && state.saved !== JSON.stringify(state.draft),
     save,
+    saveIfClean,
     change: routingDraft.change,
   }
 }

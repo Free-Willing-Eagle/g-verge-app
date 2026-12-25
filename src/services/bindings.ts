@@ -27,6 +27,14 @@ export const commands = {
     __TAURI_INVOKE<null>('open_remote_application', { application }),
   tailscaleTakesDns: () => __TAURI_INVOKE<boolean>('tailscale_takes_dns'),
   stopTailscaleDns: () => __TAURI_INVOKE<null>('stop_tailscale_dns'),
+  /**
+   *  The server's public entry link, taken through Tailscale. Asked directly: a system proxy must not see it,
+   *  and the webview's HTTP scope does not cover this port. The error text is shown to the owner as it is.
+   */
+  fetchServerLink: (host: string) =>
+    __TAURI_INVOKE<string>('fetch_server_link', { host }),
+  /**  Says which program took the Mac's traffic away from G Verge, or nothing when none did. */
+  foreignTunnel: () => __TAURI_INVOKE<string | null>('foreign_tunnel'),
   /**  State of the system rule that keeps Claude from leaving past G Verge. */
   claudeGuardState: () => __TAURI_INVOKE<string>('claude_guard_state'),
   /**  Turns the rule on or off. The Mac password is asked only when the rule has to be installed or does not answer. */

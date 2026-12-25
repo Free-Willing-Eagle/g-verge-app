@@ -1,7 +1,6 @@
 import { homeDir, join } from '@tauri-apps/api/path'
 import { open } from '@tauri-apps/plugin-dialog'
 import { exists, readFile, writeFile } from '@tauri-apps/plugin-fs'
-import { fetch } from '@tauri-apps/plugin-http'
 import { dump, load } from 'js-yaml'
 import {
   closeAllConnections,
@@ -12,6 +11,7 @@ import {
   claudeGuardState,
   createProfile,
   deleteProfile,
+  fetchServerLink,
   getNetworkInterfacesInfo,
   getProfiles,
   patchProfile,
@@ -381,6 +381,16 @@ export async function addServerExit(name: string, host: string, port: number) {
 
 const internetNodeName = 'Через интернет'
 
+function withTimeout<T>(work: Promise<T>, ms: number, message: string) {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  return Promise.race([
+    work,
+    new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error(message)), ms)
+    }),
+  ]).finally(() => clearTimeout(timer))
+}
+
 async function saveServerEntry(uid: string, entry: object) {
   const content = parseProfile(await readProfileFile(uid))
   const proxies = (content.proxies ?? []) as Record<string, unknown>[]
@@ -404,26 +414,22 @@ async function saveServerEntry(uid: string, entry: object) {
  * (server/tailscale-exit/link-server.py), so the owner never copies it by hand.
  */
 export async function fetchServerEntry(uid: string) {
-  return mutate(async () => {
-    const content = parseProfile(await readProfileFile(uid))
-    const host = ((content.proxies ?? []) as Record<string, unknown>[])
-      .map((node) => String(node.server))
-      .find(inTailscaleRange)
-    if (!host) throw new Error('Не удалось прочитать сервер.')
-    let link = ''
-    try {
-      const response = await fetch(`http://${host}:1081/g-verge-link`, {
-        method: 'GET',
-        connectTimeout: 8000,
-      })
-      if (response.ok) link = (await response.text()).trim()
-    } catch {}
-    if (!link)
-      throw new Error(
-        'Сервер не отдал данные входа. Проверь, что Tailscale подключен, и повтори. Можно вставить ссылку вручную через «Изменить».',
-      )
-    await saveServerEntry(uid, parseUri(link))
-  }, vpnRevalidate)
+  const content = parseProfile(await readProfileFile(uid))
+  const host = ((content.proxies ?? []) as Record<string, unknown>[])
+    .map((node) => String(node.server))
+    .find(inTailscaleRange)
+  if (!host) throw new Error('Не удалось прочитать сервер.')
+  // Outside the queue of changes: a slow server must not hold up other saves.
+  const link = await withTimeout(
+    fetchServerLink(host),
+    20_000,
+    'Сервер не ответил. Проверь, что Tailscale включен, и повтори.',
+  )
+  await withTimeout(
+    mutate(() => saveServerEntry(uid, parseUri(link)), vpnRevalidate),
+    60_000,
+    'Данные получены, но сохранить их не вышло: G Verge занята. Перезапусти G Verge и повтори.',
+  )
 }
 
 /** Renames the server and, with a pasted link, replaces only its way in through the internet. */

@@ -18,13 +18,15 @@ import {
   TextField,
   Typography,
 } from '@mui/material'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
 
 import { BasePage } from '@/components/base'
+import { AddServerForm } from '@/components/routing/add-server-form'
 import { RouteChoice } from '@/components/routing/route-choice'
 import { TunnelForm } from '@/components/routing/tunnel-form'
 import { useRoutingWorkspace } from '@/hooks/use-routing-workspace'
+import { useQuery } from '@/services/query-client'
 import {
   chainedThrough,
   connectionTarget,
@@ -39,6 +41,7 @@ import {
   editPersonalVpn,
   editServer,
   fetchServerEntry,
+  findTailscaleInterface,
   importPersonalVpn,
   refreshPersonalVpn,
   removeConnection,
@@ -72,6 +75,7 @@ export default function PersonalConnectionsPage() {
     busy,
     dirty,
     save,
+    saveIfClean,
     change,
     refetch,
     error: saveError,
@@ -90,11 +94,40 @@ export default function PersonalConnectionsPage() {
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
   const [serverOpen, setServerOpen] = useState(false)
+  // Shown right beside the «Получить» button, so a press never ends in silence.
+  const [entry, setEntry] = useState<
+    Record<string, { kind: 'info' | 'success' | 'error'; text: string }>
+  >({})
   const [chaining, setChaining] = useState<string[]>([])
   const vpns = data?.sources
+  const { data: tailscale } = useQuery({
+    queryKey: ['tailscale-interface'],
+    queryFn: findTailscaleInterface,
+    refetchInterval: 5000,
+    retry: false,
+  })
+  const fetchEntry = async (uid: string) => {
+    const show = (kind: 'info' | 'success' | 'error', text: string) =>
+      setEntry((old) => ({ ...old, [uid]: { kind, text } }))
+    show('info', 'Получаю данные входа с сервера…')
+    try {
+      await fetchServerEntry(uid)
+      await refetch()
+      show(
+        'success',
+        (await saveIfClean())
+          ? 'Запасной вход сохранен и уже работает.'
+          : 'Запасной вход сохранен. Нажми «Сохранить выбор», чтобы он заработал.',
+      )
+    } catch (caught) {
+      show('error', failure(caught, 'Не удалось получить данные входа.'))
+    }
+  }
   // The server gives its entry link only inside Tailscale, so it is taken once while Tailscale works.
   const askedRef = useRef(new Set<string>())
+  const fetchOnce = useEffectEvent((uid: string) => void fetchEntry(uid))
   useEffect(() => {
+    if (!draft) return
     for (const source of data?.sources ?? []) {
       if (
         !source.viaServer ||
@@ -103,24 +136,9 @@ export default function PersonalConnectionsPage() {
       )
         continue
       askedRef.current.add(source.uid!)
-      void fetchServerEntry(source.uid!)
-        .then(() => refetch())
-        .catch(() => undefined)
+      fetchOnce(source.uid!)
     }
-  }, [data, refetch])
-  const fetchEntry = async (uid: string) => {
-    setWorking(true)
-    setError('')
-    try {
-      await fetchServerEntry(uid)
-      await refetch()
-      setMessage('Данные входа получены и сохранены на этом компьютере.')
-    } catch (caught) {
-      setError(failure(caught, 'Не удалось получить данные входа.'))
-    } finally {
-      setWorking(false)
-    }
-  }
+  }, [data, draft])
   const setServerMode = (uid: string, mode: ServerMode | 'vpn') => {
     const others = Object.fromEntries(
       Object.entries(draft?.chains ?? {}).filter(([id]) => id !== uid),
@@ -144,7 +162,11 @@ export default function PersonalConnectionsPage() {
   const users = (uid: string) =>
     draft && data ? connectionUsers(uid, draft, data.sources) : []
   const failure = (caught: unknown, fallback: string) =>
-    caught instanceof Error ? caught.message : fallback
+    typeof caught === 'string'
+      ? caught
+      : caught instanceof Error
+        ? caught.message
+        : fallback
   const openForm = (vpn: Vpn | null) => {
     setError('')
     setMessage('')
@@ -235,7 +257,8 @@ export default function PersonalConnectionsPage() {
     setError('')
     setMessage('')
     try {
-      if (users(chosen.uid).length) {
+      // The server has no link to paste back later, so it is deleted only when nothing uses it.
+      if (!chosen.server && users(chosen.uid).length) {
         await clearPersonalVpn(chosen.uid)
         await refetch()
         setMessage(
@@ -401,16 +424,23 @@ export default function PersonalConnectionsPage() {
                     severity="info"
                     action={
                       <Button
-                        disabled={working}
+                        disabled={entry[source.uid!]?.kind === 'info'}
                         onClick={() => void fetchEntry(source.uid!)}
                         sx={{ whiteSpace: 'nowrap' }}
                       >
-                        Получить
+                        {entry[source.uid!]?.kind === 'info'
+                          ? 'Получаю…'
+                          : 'Получить'}
                       </Button>
                     }
                   >
                     Чтобы подключаться к серверу без Tailscale, G Verge нужно
                     один раз получить данные входа. Для этого включи Tailscale.
+                  </Alert>
+                )}
+                {entry[source.uid!] && (
+                  <Alert severity={entry[source.uid!].kind} role="status">
+                    {entry[source.uid!].text}
                   </Alert>
                 )}
                 <TextField
@@ -468,8 +498,8 @@ export default function PersonalConnectionsPage() {
                     ? 'Провайдер видит только подключение к этому VPN, а не к Tailscale и не к серверу. Сам Tailscale на Mac идет мимо G Verge.'
                     : (draft?.serverModes?.[source.uid!] ?? 'auto') === 'auto'
                       ? source.internet
-                        ? 'Если Tailscale выключен или заблокирован, G Verge за полминуты перейдет на вход через интернет.'
-                        : 'Пока данных входа нет, сервер работает только через Tailscale.'
+                        ? 'Пока Tailscale работает, G Verge идет к серверу через него. Если Tailscale выключен или не проходит, G Verge за полминуты сама перейдет на прямой вход через интернет.'
+                        : 'Пока запасного входа нет, сервер работает только через Tailscale.'
                       : (draft?.serverModes?.[source.uid!] ?? 'auto') ===
                           'tailscale'
                         ? 'Без Tailscale программы, выбранные для сервера, останутся без интернета.'
@@ -582,25 +612,36 @@ export default function PersonalConnectionsPage() {
           </Button>
         )}
         <Divider />
-        <Box component="details">
-          <Typography
-            component="summary"
-            sx={{ cursor: 'pointer', fontWeight: 600, py: 1 }}
-          >
-            У меня свой сервер для выхода в интернет
+        <Box component="section">
+          <Typography variant="h6" component="h2">
+            Мой сервер
           </Typography>
-          <Typography
-            variant="body2"
-            color="text.secondary"
-            sx={{ my: 2, maxWidth: '70ch' }}
-          >
-            Сервер в твоей сети Tailscale проще добавить в разделе «Удаленные
-            компьютеры». Здесь вводятся данные другого сервера: SOCKS5, HTTP или
-            SSH.
-          </Typography>
-          <Button variant="outlined" onClick={() => setServerOpen(true)}>
-            Ввести данные сервера
-          </Button>
+          {tailscale === null &&
+            vpns?.some((item) => item.viaServer && !item.internet) && (
+              <Alert severity="warning" sx={{ mt: 2 }}>
+                Tailscale сейчас не подключен. Программы, выбранные для сервера,
+                не смогут выйти в интернет, пока G Verge не получит данные входа
+                через Tailscale.
+              </Alert>
+            )}
+          {vpns && !vpns.some((item) => item.viaServer) && (
+            <AddServerForm ready={!!draft} onAdded={() => void refetch()} />
+          )}
+          <Box component="details" sx={{ mt: 2 }}>
+            <Typography
+              component="summary"
+              sx={{ cursor: 'pointer', fontWeight: 600, py: 1 }}
+            >
+              У меня другой сервер: SOCKS5, HTTP или SSH
+            </Typography>
+            <Button
+              variant="outlined"
+              sx={{ mt: 1 }}
+              onClick={() => setServerOpen(true)}
+            >
+              Ввести данные сервера
+            </Button>
+          </Box>
         </Box>
       </Stack>
       <Dialog
@@ -697,7 +738,12 @@ export default function PersonalConnectionsPage() {
       >
         <DialogTitle>Удалить {removing?.name}?</DialogTitle>
         <DialogContent>
-          {removing && users(removing.uid).length ? (
+          {removing?.server && users(removing.uid).length ? (
+            <Typography>
+              Сервер выбран для: {users(removing.uid).join(', ')}. Сначала
+              выбери для них другое подключение и сохрани выбор.
+            </Typography>
+          ) : removing && users(removing.uid).length ? (
             <Stack spacing={2}>
               <Typography>
                 {removing.name} выбран для: {users(removing.uid).join(', ')}.
@@ -719,10 +765,12 @@ export default function PersonalConnectionsPage() {
           <Button
             color="error"
             variant="contained"
-            disabled={working}
+            disabled={
+              working || !!(removing?.server && users(removing.uid).length)
+            }
             onClick={() => removing && void remove(removing)}
           >
-            {removing && users(removing.uid).length
+            {removing && !removing.server && users(removing.uid).length
               ? 'Удалить ссылку'
               : 'Удалить'}
           </Button>

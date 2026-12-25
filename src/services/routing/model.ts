@@ -432,6 +432,29 @@ export function connectionUsers(
   ]
 }
 
+const publicDns = [
+  'https://common.dot.dns.yandex.net/dns-query',
+  'https://dns.google/dns-query',
+]
+
+// Names that get their real address instead of a placeholder.
+const fakeIpFilter = [
+  '+.ts.net',
+  '+.local',
+  '+.lan',
+  '+.home.arpa',
+  'localhost',
+  '+.localhost',
+  'captive.apple.com',
+  // Windows reports "No internet" when its connectivity probe gets a placeholder address.
+  '+.msftconnecttest.com',
+  '+.msftncsi.com',
+  'time.apple.com',
+  '+.time.apple.com',
+  firefoxCanary,
+  ...privateRelay,
+]
+
 export function compileWorkspace(
   workspace: Workspace,
   connections: Connection[],
@@ -664,6 +687,14 @@ export function compileWorkspace(
           }),
     })
   }
+  const vpnForDns = [
+    defaultTarget,
+    claude,
+    ...[...enabled, ...(workspace.siteLists ?? [])].map((item) => item.target),
+  ]
+    .map((target) => targetSource(target ?? ''))
+    .find((id) => connections.some((item) => item.id === id))
+  const dnsVia = vpnForDns ? connectionTarget(vpnForDns) : undefined
   return {
     mode: 'rule',
     'find-process-mode': 'always',
@@ -680,30 +711,30 @@ export function compileWorkspace(
       // Programs get placeholder addresses, so a VPN server resolves the real name and the home provider never sees it.
       'enhanced-mode': 'fake-ip',
       'fake-ip-range': '198.18.0.1/16',
-      'fake-ip-filter': [
-        '+.ts.net',
-        '+.local',
-        '+.lan',
-        '+.home.arpa',
-        'localhost',
-        '+.localhost',
-        'captive.apple.com',
-        // Windows reports "No internet" when its connectivity probe gets a placeholder address.
-        '+.msftconnecttest.com',
-        '+.msftncsi.com',
-        'time.apple.com',
-        '+.time.apple.com',
-        firefoxCanary,
-        ...privateRelay,
-      ],
+      'fake-ip-filter': fakeIpFilter,
       // With fake-ip the app replaces the Mac's DNS with a placeholder, so 'system' would no longer mean the router.
       'default-nameserver': ['77.88.8.8', '8.8.8.8'],
-      nameserver: [
-        'https://common.dot.dns.yandex.net/dns-query',
-        'https://dns.google/dns-query',
-      ],
+      // What is left to these servers, such as TXT, MX and SRV lookups, leaves through the chosen VPN.
+      nameserver: dnsVia
+        ? publicDns.map((server) => `${server}#${dnsVia}`)
+        : publicDns,
+      // Sites opened without a VPN and the VPN servers themselves are still looked up directly.
+      ...(dnsVia
+        ? {
+            'direct-nameserver': publicDns,
+            'proxy-server-nameserver': publicDns,
+          }
+        : {}),
       'nameserver-policy': {
         // Firefox then keeps its own encrypted DNS off, so its sites are recognised by name like in other browsers.
+        // Local names and the checks of the network itself must answer while the VPN is down.
+        ...(dnsVia
+          ? Object.fromEntries(
+              fakeIpFilter
+                .filter((host) => host !== '+.ts.net')
+                .map((host) => [host, publicDns]),
+            )
+          : {}),
         [firefoxCanary]: 'rcode://name_error',
         ...Object.fromEntries(
           privateRelay.map((host) => [host, 'rcode://name_error']),

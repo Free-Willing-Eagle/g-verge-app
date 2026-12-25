@@ -1,5 +1,6 @@
 import type { RoutingState } from '@/services/bindings'
 import {
+  foreignTunnel,
   getRoutingStatus,
   getRuntimeConfig,
   tailscaleTakesDns,
@@ -61,9 +62,18 @@ export function useRoutingStatus() {
     refetchInterval: 5000,
     retry: false,
   })
+  // Also while connecting or failing: another VPN is then the likely reason.
+  const { data: foreign } = useQuery({
+    queryKey: ['foreign-tunnel'],
+    enabled: state !== 'off',
+    queryFn: foreignTunnel,
+    refetchInterval: 5000,
+    retry: false,
+  })
   return {
     state,
     ...texts[state],
+    foreign: state === 'off' ? null : (foreign ?? null),
     tailscaleMoved: state === 'on' && !!extras?.tailscaleMoved,
     dnsLeak: state === 'on' && !!extras?.dnsLeak,
   }

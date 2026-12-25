@@ -519,6 +519,10 @@ export const tailscaleTakesDns = () => commands.tailscaleTakesDns()
 
 export const stopTailscaleDns = () => commands.stopTailscaleDns()
 
+export const fetchServerLink = (host: string) => commands.fetchServerLink(host)
+
+export const foreignTunnel = () => commands.foreignTunnel()
+
 export const claudeGuardState = () => commands.claudeGuardState()
 
 export const setClaudeGuard = (enabled: boolean) =>

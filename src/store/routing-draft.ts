@@ -23,6 +23,7 @@ const publish = (patch: Partial<State>) => {
 }
 
 export const routingDraft = {
+  current: () => state,
   hydrate(workspace: Workspace) {
     if (!state.draft)
       publish({ draft: workspace, saved: JSON.stringify(workspace) })
