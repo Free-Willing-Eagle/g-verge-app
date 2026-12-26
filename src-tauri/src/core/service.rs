@@ -151,7 +151,6 @@ pub(crate) fn clear_active_service_session() {
 struct SavedSession {
     generation: u64,
     token: String,
-    version: String,
 }
 
 fn saved_session_path() -> Result<PathBuf> {
@@ -162,7 +161,6 @@ fn save_session(proof: &OwnerSessionProof) {
     let saved = SavedSession {
         generation: proof.generation,
         token: proof.token.clone(),
-        version: env!("CARGO_PKG_VERSION").into(),
     };
     let result = saved_session_path().and_then(|path| {
         let mut options = std::fs::OpenOptions::new();
@@ -193,7 +191,8 @@ fn forget_saved_session() {
 }
 
 /// Takes over the core this app left routing when it quit, so opening G Verge does not interrupt it.
-/// A release with another number brings its own core and config, so it starts the core afresh.
+/// An update resumes it too: a restart would drop the tunnel and let programs out past it for seconds,
+/// for nothing, because the service runs its approved copy of the core, not the one in the new bundle.
 pub(super) async fn resume_running_core() -> bool {
     let Some(saved) = saved_session_path()
         .ok()
@@ -202,10 +201,7 @@ pub(super) async fn resume_running_core() -> bool {
     else {
         return false;
     };
-    if saved.version != env!("CARGO_PKG_VERSION")
-        || SERVICE_MANAGER.refresh().await.is_err()
-        || !matches!(SERVICE_MANAGER.current().await, ServiceStatus::Ready)
-    {
+    if SERVICE_MANAGER.refresh().await.is_err() || !matches!(SERVICE_MANAGER.current().await, ServiceStatus::Ready) {
         return false;
     }
     let Ok(credentials) = current_owner_credentials() else {
