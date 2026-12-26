@@ -35,11 +35,15 @@ export const commands = {
     __TAURI_INVOKE<string>('fetch_server_link', { host }),
   /**  Says which program took the Mac's traffic away from G Verge, or nothing when none did. */
   foreignTunnel: () => __TAURI_INVOKE<string | null>('foreign_tunnel'),
-  /**  State of the system rule that keeps Claude from leaving past G Verge. */
-  claudeGuardState: () => __TAURI_INVOKE<string>('claude_guard_state'),
-  /**  Turns the rule on or off. The Mac password is asked only when the rule has to be installed or does not answer. */
-  setClaudeGuard: (enabled: boolean) =>
-    __TAURI_INVOKE<string>('set_claude_guard', { enabled }),
+  /**  State of the system rule that keeps a service (`claude` or `openai`) from leaving past G Verge. */
+  guardState: (service: string) =>
+    __TAURI_INVOKE<string>('guard_state', { service }),
+  /**
+   *  Turns the rule of one service on or off; the other keeps its own. The Mac password is asked only when
+   *  the guard has to be installed or renewed, or does not answer.
+   */
+  setGuard: (service: string, enabled: boolean) =>
+    __TAURI_INVOKE<string>('set_guard', { service, enabled }),
   getSystemHostname: () => __TAURI_INVOKE<string>('get_system_hostname'),
   restartApp: () => __TAURI_INVOKE<null>('restart_app'),
   installUpdate: (

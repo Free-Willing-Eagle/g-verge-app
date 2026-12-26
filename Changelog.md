@@ -56,10 +56,12 @@
 - 新增开启后退出、强制结束或崩溃应用时连接保持，重启电脑后自动恢复，再次打开应用不中断连接
 - 新增应用关闭时的连接检查：内核卡住或切换网络后，在后台静默打开应用自动修复
 - 新增「程序」页的「Claude 整体」：Claude 应用、Cowork、Claude Code 与 Anthropic 网站统一走所选连接，连接不可用时不会改走直连
+- 新增「程序」页的「ChatGPT 与 Codex 整体」：ChatGPT、Codex、ChatGPT Atlas 与 OpenAI 网站统一走所选连接，与 Claude 的选择互不影响
 
 **🍎 macOS**
 
 - macOS 新增「Claude 整体」中的「Claude 仅经 G Verge」开关：G Verge 关闭、崩溃或尚未启动时，Mac 也不会直连 Anthropic，并同时设置 Claude Code，Mac 密码只需输入一次
+- macOS 新增「ChatGPT 与 Codex 仅经 G Verge」开关：G Verge 关闭、崩溃或尚未启动时，Mac 不会直连 OpenAI，默认关闭
 
 </details>
 

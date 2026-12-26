@@ -10,18 +10,23 @@ import {
   TextField,
   Typography,
 } from '@mui/material'
-import { useState } from 'react'
+import { Fragment, useState } from 'react'
 import { useNavigate } from 'react-router'
 
 import { BasePage } from '@/components/base'
-import { ClaudeOnly } from '@/components/routing/claude-only'
 import { RouteChoice } from '@/components/routing/route-choice'
 import { SaveChoiceButton } from '@/components/routing/save-choice-button'
+import { WholeOnly } from '@/components/routing/whole-only'
 import { useRoutingWorkspace } from '@/hooks/use-routing-workspace'
 import { useVerge } from '@/hooks/use-verge'
 import { getInstalledApplications } from '@/services/cmds'
 import { useQuery } from '@/services/query-client'
-import { isSafari } from '@/services/routing/model'
+import {
+  isSafari,
+  wholeNames,
+  wholeServices,
+  type WholeService,
+} from '@/services/routing/model'
 import { isWindows } from '@/services/routing/platform'
 import { chooseApplication } from '@/services/routing/workspace'
 
@@ -51,6 +56,19 @@ const familiar = new Set([
   'Spotify',
   'ChatGPT',
 ])
+
+const wholeTexts: Record<WholeService, { about: string; label: string }> = {
+  claude: {
+    about:
+      'Приложение Claude, Cowork, Claude Code и сайты Anthropic в любой программе и браузере идут через одно подключение. Этот выбор главнее выбора для отдельных программ и сайтов. Если подключение недоступно, Claude остается без интернета.',
+    label: 'Интернет для Claude',
+  },
+  openai: {
+    about:
+      'Приложения ChatGPT и Codex, браузер ChatGPT Atlas, Codex в Терминале и сайты OpenAI в любой программе и браузере идут через одно подключение. Этот выбор главнее выбора для отдельных программ и сайтов. Если подключение недоступно, ChatGPT и Codex остаются без интернета.',
+    label: 'Интернет для ChatGPT и Codex',
+  },
+}
 
 export default function PersonalRoutingPage() {
   const {
@@ -94,8 +112,13 @@ export default function PersonalRoutingPage() {
   ])
   const claude = draft.claude
   const apps = [...paths]
-    // The choice for all of Claude stands above the program's own one, so the row would mislead.
+    // The choice for a whole service stands above the program's own one, so the row would mislead.
     .filter((path) => !claude || !/[/\\]claude\.(?:app|exe)$/i.test(path))
+    .filter(
+      (path) =>
+        !draft.openai ||
+        !/[/\\](?:chatgpt|codex)[^/\\]*\.(?:app|exe)$/i.test(path),
+    )
     .map((path) => ({
       path,
       name:
@@ -184,46 +207,6 @@ export default function PersonalRoutingPage() {
               value={draft.defaultTarget}
               sources={sources}
               onChange={(value) => change({ defaultTarget: value })}
-            />
-          </Box>
-        </Stack>
-        <Divider />
-        <Stack
-          component="section"
-          direction={{ xs: 'column', sm: 'row' }}
-          spacing={2}
-          sx={{ justifyContent: 'space-between' }}
-        >
-          <Box sx={{ flex: 1 }}>
-            <Typography component="h2" variant="h6">
-              Claude целиком
-            </Typography>
-            <Typography variant="body2" color="text.secondary">
-              Приложение Claude, Cowork, Claude Code и сайты Anthropic в любой
-              программе и браузере идут через одно подключение. Этот выбор
-              главнее выбора для отдельных программ и сайтов. Если подключение
-              недоступно, Claude остается без интернета.
-            </Typography>
-            <ClaudeOnly
-              claude={claude}
-              saved={!!data?.workspace.claude?.code}
-              onChange={(code) =>
-                claude && change({ claude: { ...claude, code } })
-              }
-            />
-          </Box>
-          <Box sx={{ width: { xs: '100%', sm: 260 } }}>
-            <RouteChoice
-              label="Интернет для Claude"
-              inherit="Не выбрано"
-              value={claude?.target ?? 'DEFAULT'}
-              sources={sources}
-              onChange={(target) =>
-                change({
-                  claude:
-                    target === 'DEFAULT' ? undefined : { ...claude, target },
-                })
-              }
             />
           </Box>
         </Stack>
@@ -357,6 +340,51 @@ export default function PersonalRoutingPage() {
             )
           })}
         </Box>
+        {wholeServices.map((service, index) => {
+          const choice = draft[service]
+          return (
+            <Fragment key={service}>
+              {index > 0 && <Divider />}
+              <Stack
+                component="section"
+                direction={{ xs: 'column', sm: 'row' }}
+                spacing={2}
+                sx={{ justifyContent: 'space-between' }}
+              >
+                <Box sx={{ flex: 1 }}>
+                  <Typography component="h2" variant="h6">
+                    {wholeNames[service]}
+                  </Typography>
+                  <Typography variant="body2" color="text.secondary">
+                    {wholeTexts[service].about}
+                  </Typography>
+                  <WholeOnly
+                    service={service}
+                    choice={choice}
+                    saved={!!data?.workspace[service]?.code}
+                    onChange={(changed) => change({ [service]: changed })}
+                  />
+                </Box>
+                <Box sx={{ width: { xs: '100%', sm: 260 } }}>
+                  <RouteChoice
+                    label={wholeTexts[service].label}
+                    inherit="Не выбрано"
+                    value={choice?.target ?? 'DEFAULT'}
+                    sources={sources}
+                    onChange={(target) =>
+                      change({
+                        [service]:
+                          target === 'DEFAULT'
+                            ? undefined
+                            : { ...choice, target },
+                      })
+                    }
+                  />
+                </Box>
+              </Stack>
+            </Fragment>
+          )
+        })}
       </Stack>
     </BasePage>
   )

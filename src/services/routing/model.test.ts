@@ -509,6 +509,67 @@ describe('personal routing compilation', () => {
     ).toThrow('Claude целиком')
   })
 
+  it('sends everything of OpenAI one way, independently of Claude', () => {
+    const vps = readConnection('v', 'VPS', {
+      proxies: [{ name: 'VPS', type: 'vless', server: '203.0.113.9' }],
+    })
+    const target = connectionTarget('v')
+    const workspace = {
+      ...emptyWorkspace(),
+      sourceIds: ['v'],
+      openai: { target, code: true },
+      routes: [
+        {
+          ...route,
+          id: 'site',
+          match: 'domain' as const,
+          value: 'chatgpt.com',
+        },
+      ],
+    }
+    const result = compileWorkspace(workspace, [vps])
+    const openai = result.rules.filter((rule) => rule.endsWith(`,${target}`))
+    expect(result.rules[2]).toBe(`DOMAIN-SUFFIX,openai.com,${target}`)
+    expect(openai).toContain(`DOMAIN-SUFFIX,oaiusercontent.com,${target}`)
+    expect(openai).toContain(`DOMAIN,o33249.ingest.sentry.io,${target}`)
+    expect(result.rules).not.toContain('DOMAIN-SUFFIX,chatgpt.com,DIRECT')
+    expect(result.rules.some((rule) => rule.includes('anthropic'))).toBe(false)
+    expect(result).not.toHaveProperty('listeners')
+    const matches = (path: string) =>
+      openai.some((rule) => {
+        const [kind, pattern] = rule.split(',')
+        const name = path.split(/[/\\\\]/).pop()!
+        const regex = new RegExp(
+          pattern.replace('(?i)', ''),
+          pattern.startsWith('(?i)') ? 'i' : '',
+        )
+        return kind === 'PROCESS-PATH-REGEX'
+          ? regex.test(path)
+          : kind === 'PROCESS-NAME-REGEX' && regex.test(name)
+      })
+    for (const path of [
+      '/Applications/ChatGPT.app/Contents/MacOS/ChatGPT',
+      '/Applications/ChatGPT Atlas.app/Contents/MacOS/ChatGPT Atlas',
+      '/Applications/Codex.app/Contents/Resources/codex',
+      '/opt/homebrew/lib/node_modules/@openai/codex/vendor/aarch64-apple-darwin/codex/codex',
+      '/opt/homebrew/Caskroom/codex/0.80.0/codex-aarch64-apple-darwin',
+      '/Users/me/.vscode/extensions/openai.chatgpt-0.4.1/bin/macos-aarch64/codex',
+      'C:\\Program Files\\WindowsApps\\OpenAI.ChatGPT-Desktop_1.2.3.0_x64__2p2nqsd0c76g0\\app\\ChatGPT.exe',
+      'C:\\Users\\me\\AppData\\Roaming\\npm\\codex.exe',
+    ])
+      expect(matches(path), path).toBe(true)
+    for (const path of [
+      '/Applications/Safari.app/Contents/MacOS/Safari',
+      '/Applications/Claude.app/Contents/MacOS/Claude',
+      '/usr/bin/curl',
+      'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
+    ])
+      expect(matches(path), path).toBe(false)
+    expect(connectionUsers('v', workspace, [])).toContain(
+      'ChatGPT и Codex целиком',
+    )
+  })
+
   it('sends the other Claude domains with claude.ai chosen as a plain site', () => {
     const result = compileWorkspace(
       {

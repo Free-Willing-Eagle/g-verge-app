@@ -44,12 +44,12 @@ export const routingDraft = {
         'Выбор сохранен. Для уже открытой программы может понадобиться перезапуск.',
     })
   },
-  /** A change of the choice for Claude that the app saved on its own; unsaved edits stay. */
-  adopt(claude: Workspace['claude']) {
+  /** Changes of the choices for whole services that the app saved on its own; unsaved edits stay. */
+  adopt(changed: Partial<Pick<Workspace, 'claude' | 'openai'>>) {
     if (state.draft)
       publish({
-        draft: { ...state.draft, claude },
-        saved: JSON.stringify({ ...JSON.parse(state.saved), claude }),
+        draft: { ...state.draft, ...changed },
+        saved: JSON.stringify({ ...JSON.parse(state.saved), ...changed }),
       })
   },
   fail(message: string) {

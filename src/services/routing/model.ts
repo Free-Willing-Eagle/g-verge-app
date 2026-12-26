@@ -56,8 +56,15 @@ export type Workspace = {
   russia?: { add?: Site[]; skip?: Site[] }
   siteLists?: SiteList[]
   /** One choice for everything Claude; `code` also ties Claude Code to it through its own settings file. */
-  claude?: { target: string; code?: boolean }
+  claude?: WholeChoice
+  /** The same for ChatGPT, Codex and everything else of OpenAI; `code` is its switch «только через G Verge». */
+  openai?: WholeChoice
 }
+
+/** A service whose whole traffic follows one choice and, on macOS, is kept from leaving past G Verge. */
+export type WholeService = 'claude' | 'openai'
+export type WholeChoice = { target: string; code?: boolean }
+export const wholeServices: WholeService[] = ['claude', 'openai']
 
 export const workspaceKey = 'x-personal-routing'
 export const workspaceDescription = 'personal-routing-workspace-v1'
@@ -145,15 +152,72 @@ const claudePrograms = [
 /** Claude Code and the commands it starts enter here; this port leads only to the connection chosen for Claude. */
 export const claudePort = 17897
 
-function claudeRules(target: string): string[] {
+// Domains OpenAI lists for ChatGPT and Codex (help.openai.com/en/articles/9247338, 26-12-2026) that belong
+// only to it, with chat.com and sora.com; its shared third parties (WorkOS, Intercom, Stripe, Cloudflare) stay out.
+const openaiDomains = [
+  'openai.com',
+  'chatgpt.com',
+  'chat.com',
+  'sora.com',
+  'oaistatic.com',
+  'oaiusercontent.com',
+  'oaistatsig.com',
+  'openaimerge.com',
+]
+
+// The error reports of OpenAI's own Sentry projects from the same list.
+const openaiHosts = ['o207216.ingest.sentry.io', 'o33249.ingest.sentry.io']
+
+const openaiPrograms = [
+  // ChatGPT, the Codex app and the ChatGPT Atlas browser with their helpers, wherever installed.
+  'PROCESS-PATH-REGEX,^.*/(?:ChatGPT|Codex)[^/]*\\.app/.*',
+  // The Codex command line from npm and Homebrew; the editor extension keeps a copy named codex.
+  'PROCESS-PATH-REGEX,^.*/node_modules/@openai/.*',
+  'PROCESS-PATH-REGEX,^.*/Caskroom/codex[^/]*/.*',
+  'PROCESS-NAME-REGEX,(?i)^codex(?:-[a-z0-9_]+(?:-[a-z0-9_]+)*)?(?:\\.exe)?$',
+  'PROCESS-NAME-REGEX,(?i)^chatgpt\\.exe$',
+  // Microsoft Store packages of OpenAI.
+  'PROCESS-PATH-REGEX,(?i)^.*\\\\OpenAI\\.[^\\\\]+\\\\.*',
+]
+
+const wholeParts: Record<
+  WholeService,
+  {
+    domains: string[]
+    hosts?: string[]
+    networks?: string[]
+    programs: string[]
+  }
+> = {
+  claude: {
+    domains: claudeDomains,
+    networks: claudeNetworks,
+    programs: claudePrograms,
+  },
+  openai: {
+    domains: openaiDomains,
+    hosts: openaiHosts,
+    programs: openaiPrograms,
+  },
+}
+
+function wholeRules(service: WholeService, target: string): string[] {
+  const { domains, hosts = [], networks = [], programs } = wholeParts[service]
   return [
-    ...claudeDomains.map((value) => `DOMAIN-SUFFIX,${value},${target}`),
-    ...claudeNetworks.map(
+    ...domains.map((value) => `DOMAIN-SUFFIX,${value},${target}`),
+    ...hosts.map((value) => `DOMAIN,${value},${target}`),
+    ...networks.map(
       (value) =>
         `${value.includes(':') ? 'IP-CIDR6' : 'IP-CIDR'},${value},${target},no-resolve`,
     ),
-    ...claudePrograms.map((rule) => `${rule},${target}`),
+    ...programs.map((rule) => `${rule},${target}`),
   ]
+}
+
+/** How the owner sees each service in messages. */
+export const wholeNames: Record<WholeService, string> = {
+  claude: 'Claude целиком',
+  openai: 'ChatGPT и Codex целиком',
 }
 
 // A page of these services loads its video, images and scripts from the other domains of its group,
@@ -189,7 +253,7 @@ const serviceDomains = [
     'discord.media',
     'discordcdn.com',
   ],
-  ['chatgpt.com', 'openai.com', 'oaistatic.com', 'oaiusercontent.com'],
+  openaiDomains,
   claudeDomains,
 ]
 
@@ -439,9 +503,11 @@ export function connectionUsers(
     ...(targetSource(workspace.defaultTarget) === id
       ? ['остальные программы']
       : []),
-    ...(workspace.claude && targetSource(workspace.claude.target) === id
-      ? ['Claude целиком']
-      : []),
+    ...wholeServices
+      .filter(
+        (service) => targetSource(workspace[service]?.target ?? '') === id,
+      )
+      .map((service) => wholeNames[service]),
     ...workspace.routes
       .filter((route) => targetSource(route.target) === id)
       .map((route) => route.name),
@@ -514,14 +580,19 @@ export function compileWorkspace(
     return connectionTarget(source.id)
   }
   const defaultTarget = resolve(workspace.defaultTarget)
-  let claude: string | undefined
-  try {
-    if (workspace.claude) claude = resolve(workspace.claude.target)
-  } catch {
-    throw new Error(
-      '«Claude целиком»: выбранный VPN больше недоступен. Выбери другое подключение.',
-    )
+  const whole: Partial<Record<WholeService, string>> = {}
+  for (const service of wholeServices) {
+    const choice = workspace[service]
+    if (!choice) continue
+    try {
+      whole[service] = resolve(choice.target)
+    } catch {
+      throw new Error(
+        `«${wholeNames[service]}»: выбранный VPN больше недоступен. Выбери другое подключение.`,
+      )
+    }
   }
+  const claude = whole.claude
   const chains: Record<string, string> = {}
   for (const [id, via] of Object.entries(workspace.chains ?? {})) {
     const connection = connections.find((item) => item.id === id)
@@ -555,10 +626,13 @@ export function compileWorkspace(
       'IP-CIDR6,fd7a:115c:a1e0::/48,DIRECT,no-resolve',
     )
   }
-  // Above every site and program of the owner and above the Russian list: nothing of Claude leaves another way.
-  for (const rule of claude ? claudeRules(claude) : []) {
-    seen.add(rule.slice(0, rule.lastIndexOf(`,${claude}`)))
-    rules.push(rule)
+  // Above every site and program of the owner and above the Russian list: nothing of the service leaves another way.
+  for (const service of wholeServices) {
+    const target = whole[service]
+    for (const rule of target ? wholeRules(service, target) : []) {
+      seen.add(rule.slice(0, rule.lastIndexOf(`,${target}`)))
+      rules.push(rule)
+    }
   }
   const addRoute = (route: AppRoute) => {
     let target: string
@@ -715,6 +789,7 @@ export function compileWorkspace(
   const vpnForDns = [
     defaultTarget,
     claude,
+    whole.openai,
     ...[...enabled, ...(workspace.siteLists ?? [])].map((item) => item.target),
   ]
     .map((target) => targetSource(target ?? ''))

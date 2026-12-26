@@ -4,9 +4,9 @@ import { useQuery } from '@/services/query-client'
 import type { Workspace } from '@/services/routing/model'
 import {
   applyWorkspace,
-  ClaudeOnlyRefused,
   loadWorkspace,
-  reconcileClaudeOnly,
+  reconcileWholeOnly,
+  WholeOnlyRefused,
 } from '@/services/routing/workspace'
 import { routingDraft, useRoutingDraft } from '@/store/routing-draft'
 
@@ -20,11 +20,11 @@ export function useRoutingWorkspace() {
   useEffect(() => {
     if (!query.data) return
     routingDraft.hydrate(query.data.workspace)
-    reconcileClaudeOnly({
+    reconcileWholeOnly({
       ...query.data.workspace,
       sourceIds: query.data.sources.map((source) => source.uid!),
     })
-      .then((claude) => claude && routingDraft.adopt(claude))
+      .then((changed) => changed && routingDraft.adopt(changed))
       .catch(() => undefined)
   }, [query.data])
   const save = async (patch: Partial<Workspace> = {}) => {
@@ -34,10 +34,14 @@ export function useRoutingWorkspace() {
       ...patch,
       sourceIds: query.data.sources.map((source) => source.uid!),
     }
-    const wasClaudeOnly = !!query.data.workspace.claude?.code
+    const saved = query.data.workspace
+    const wasOnly = {
+      claude: !!saved.claude?.code,
+      openai: !!saved.openai?.code,
+    }
     routingDraft.start()
     try {
-      await applyWorkspace(workspace, wasClaudeOnly)
+      await applyWorkspace(workspace, wasOnly)
       routingDraft.success(workspace)
       return true
     } catch (error) {
@@ -47,10 +51,13 @@ export function useRoutingWorkspace() {
           : 'Не удалось сохранить выбор. Проверь подключения и повтори.',
       )
       // The switch does not stay on when the system guard did not stand behind it.
-      if (error instanceof ClaudeOnlyRefused && workspace.claude)
-        routingDraft.change({
-          claude: { ...workspace.claude, code: wasClaudeOnly },
-        })
+      if (error instanceof WholeOnlyRefused) {
+        const choice = workspace[error.service]
+        if (choice)
+          routingDraft.change({
+            [error.service]: { ...choice, code: wasOnly[error.service] },
+          })
+      }
       return false
     }
   }

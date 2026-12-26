@@ -8,7 +8,6 @@ import {
 } from 'tauri-plugin-mihomo-api'
 
 import {
-  claudeGuardState,
   createProfile,
   deleteProfile,
   fetchServerLink,
@@ -18,8 +17,9 @@ import {
   patchProfilesConfig,
   patchClashMode,
   readProfileFile,
+  guardState,
   saveProfileFile,
-  setClaudeGuard,
+  setGuard,
 } from '@/services/cmds'
 import { mutate } from '@/services/mutate'
 import { revalidateQuery } from '@/services/query-client'
@@ -34,8 +34,11 @@ import {
   readConnection,
   serverConnection,
   targetSource,
+  wholeNames,
+  wholeServices,
   workspaceDescription,
   workspaceKey,
+  type WholeService,
   type Workspace,
 } from './model'
 import { isWindows } from './platform'
@@ -132,11 +135,24 @@ export async function loadWorkspace() {
   }
 }
 
-/** The reason «Claude только через G Verge» could not be switched on; nothing was saved. */
-export class ClaudeOnlyRefused extends Error {}
+/** The reason a switch «только через G Verge» could not be turned on; nothing was saved. */
+export class WholeOnlyRefused extends Error {
+  constructor(
+    message: string,
+    readonly service: WholeService,
+  ) {
+    super(message)
+  }
+}
 
 const guardOn = (state: string) => state === 'on' || state === 'outdated:on'
-const askedKey = 'g-verge-claude-only-asked'
+/** The query that keeps the state of the macOS guard of a service. */
+export const guardKey = (service: WholeService) => `${service}-guard`
+const askedKey = (service: WholeService) => `g-verge-${service}-only-asked`
+export const onlyLabels: Record<WholeService, string> = {
+  claude: 'Claude только через G Verge',
+  openai: 'ChatGPT и Codex только через G Verge',
+}
 
 /**
  * Claude Code takes its proxy from its own settings file, not from the system.
@@ -164,68 +180,82 @@ async function syncClaudeCode(
     await writeFile(file, new TextEncoder().encode(updated))
 }
 
-/** Both halves or none: the system guard stands before the choice is saved and the proxy is written. */
-async function requireClaudeGuard() {
-  const state = await claudeGuardState()
+/** Both halves or none: the system guard stands before the choice is saved and Claude Code's proxy is written. */
+async function requireGuard(service: WholeService) {
+  const state = await guardState(service)
   if (state === 'unsupported') return
-  try {
-    await syncClaudeCode(true, { check: true, optional: true })
-  } catch (error) {
-    throw new ClaudeOnlyRefused(
-      `${error instanceof Error ? error.message : ''} Выбор не сохранен.`,
-    )
-  }
+  if (service === 'claude')
+    try {
+      await syncClaudeCode(true, { check: true, optional: true })
+    } catch (error) {
+      throw new WholeOnlyRefused(
+        `${error instanceof Error ? error.message : ''} Выбор не сохранен.`,
+        service,
+      )
+    }
   if (guardOn(state)) return
-  const reason = await setClaudeGuard(true).catch(String)
-  await revalidateQuery('claude-guard')
+  const reason = await setGuard(service, true).catch(String)
+  await revalidateQuery(guardKey(service))
   if (reason === 'on') return
-  throw new ClaudeOnlyRefused(
+  const label = onlyLabels[service]
+  throw new WholeOnlyRefused(
     `${
       reason === 'canceled'
-        ? 'Пароль Mac не введен, поэтому «Claude только через G Verge» не включен.'
+        ? `Пароль Mac не введен, поэтому «${label}» не включен.`
         : reason === 'foreign'
-          ? '«Claude только через G Verge» не включен: другая программа заменила системные правила фильтра macOS. Выключи ее защиту от утечек и повтори.'
-          : '«Claude только через G Verge» не включен: запрет в macOS не встал. Повтори еще раз.'
+          ? service === 'openai'
+            ? `«${label}» не включен: в папке /etc/resolver уже есть чужая настройка для сайтов OpenAI. Убери ее и повтори.`
+            : `«${label}» не включен: другая программа заменила системные правила фильтра macOS. Выключи ее защиту от утечек и повтори.`
+          : `«${label}» не включен: запрет в macOS не встал. Повтори еще раз.`
     } Выбор не сохранен.`,
+    service,
   )
 }
 
-let reconciled = false
+const reconciled = new Set<WholeService>()
 /**
- * Once per launch: a computer where only one half is on gets both. The password is asked a single time;
- * after a refusal the page shows the state and a button instead.
- * Returns the choice for Claude when it was changed here.
+ * Once per launch for each service: a computer where only one half is on gets both. The password is asked
+ * a single time; after a refusal the page shows the state and a button instead.
+ * Returns the choices that were changed here.
  */
-export async function reconcileClaudeOnly(workspace: Workspace) {
-  if (reconciled) return
-  reconciled = true
-  if (!workspace.claude) return
-  const state = await claudeGuardState()
-  if (state === 'unsupported') return
-  if (!workspace.claude.code) {
-    if (!guardOn(state)) return
-    const claude = { ...workspace.claude, code: true }
-    await applyWorkspace({ ...workspace, claude })
-    return claude
+export async function reconcileWholeOnly(workspace: Workspace) {
+  const changed: Partial<Pick<Workspace, WholeService>> = {}
+  for (const service of wholeServices) {
+    if (reconciled.has(service)) continue
+    reconciled.add(service)
+    const choice = workspace[service]
+    if (!choice) continue
+    const state = await guardState(service)
+    if (state === 'unsupported') continue
+    if (!choice.code) {
+      if (guardOn(state)) changed[service] = { ...choice, code: true }
+      continue
+    }
+    if (guardOn(state)) {
+      // Claude Code may have been installed since the choice was saved.
+      if (service === 'claude') await syncClaudeCode(true, { optional: true })
+    } else if (!localStorage.getItem(askedKey(service))) {
+      localStorage.setItem(askedKey(service), '1')
+      await setGuard(service, true)
+        .catch(() => undefined)
+        .finally(() => revalidateQuery(guardKey(service)))
+    }
   }
-  if (guardOn(state)) {
-    // Claude Code may have been installed since the choice was saved.
-    await syncClaudeCode(true, { optional: true })
-  } else if (!localStorage.getItem(askedKey)) {
-    localStorage.setItem(askedKey, '1')
-    await setClaudeGuard(true).finally(() => revalidateQuery('claude-guard'))
-  }
+  if (Object.keys(changed).length === 0) return
+  await applyWorkspace({ ...workspace, ...changed })
+  return changed
 }
 
-/** `wasClaudeOnly` tells that the saved choice had the switch on, so turning it off lifts the system guard too. */
+/** `wasOnly` tells which switches the saved choice had on, so turning one off lifts its system guard too. */
 export async function applyWorkspace(
   workspace: Workspace,
-  wasClaudeOnly = false,
+  wasOnly: Partial<Record<WholeService, boolean>> = {},
 ) {
   return mutate(
     async () => {
       const code = !!workspace.claude?.code
-      if (code) await requireClaudeGuard()
+      for (const service of wholeServices)
+        if (workspace[service]?.code) await requireGuard(service)
       const before = await getProfiles()
       const sources = before.items ?? []
       const tailscale = await findTailscaleInterface()
@@ -244,7 +274,9 @@ export async function applyWorkspace(
           if (item.desc !== serverExitDescription) return connection
           const used = [
             workspace.defaultTarget,
-            ...(workspace.claude ? [workspace.claude.target] : []),
+            ...wholeServices.flatMap(
+              (service) => workspace[service]?.target ?? [],
+            ),
             ...workspace.routes
               .filter((route) => route.enabled)
               .map((route) => route.target),
@@ -309,7 +341,7 @@ export async function applyWorkspace(
       // Open connections keep their old route; programs reconnect through the new one.
       await closeAllConnections().catch(() => undefined)
       // Only after the core opened the port: an earlier write would leave Claude Code without a way out.
-      const guard = await claudeGuardState()
+      const guard = await guardState('claude')
       try {
         await syncClaudeCode(code, { optional: guard !== 'unsupported' })
       } catch (error) {
@@ -319,12 +351,15 @@ export async function applyWorkspace(
             { cause: error },
           )
       }
-      if (wasClaudeOnly && !code && guardOn(guard)) {
-        const left = await setClaudeGuard(false).catch(String)
-        await revalidateQuery('claude-guard')
+      for (const service of wholeServices) {
+        if (!wasOnly[service] || workspace[service]?.code) continue
+        const state = service === 'claude' ? guard : await guardState(service)
+        if (!guardOn(state)) continue
+        const left = await setGuard(service, false).catch(String)
+        await revalidateQuery(guardKey(service))
         if (!left.endsWith('off'))
           throw new Error(
-            'Выбор сохранен, но запрет в macOS не снят. Нажми «Снять запрет» ниже, в блоке «Claude целиком».',
+            `Выбор сохранен, но запрет в macOS не снят. Нажми «Снять запрет» ниже, в блоке «${wholeNames[service]}».`,
           )
       }
       return managed.uid
@@ -444,7 +479,7 @@ export async function editServer(uid: string, name: string, link: string) {
 export async function removeConnection(uid: string, workspace: Workspace) {
   const used = [
     workspace.defaultTarget,
-    ...(workspace.claude ? [workspace.claude.target] : []),
+    ...wholeServices.flatMap((service) => workspace[service]?.target ?? []),
     ...workspace.routes.map((route) => route.target),
     ...(workspace.siteLists ?? []).map((list) => list.target),
   ].some((target) => targetSource(target) === uid)

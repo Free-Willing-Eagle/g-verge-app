@@ -16,6 +16,7 @@ import type {
   ProfilePatch,
   ProfileCreate,
 } from './bindings'
+import type { WholeService } from './routing/model'
 
 export type {
   RunningMode,
@@ -523,7 +524,8 @@ export const fetchServerLink = (host: string) => commands.fetchServerLink(host)
 
 export const foreignTunnel = () => commands.foreignTunnel()
 
-export const claudeGuardState = () => commands.claudeGuardState()
+export const guardState = (service: WholeService) =>
+  commands.guardState(service)
 
-export const setClaudeGuard = (enabled: boolean) =>
-  commands.setClaudeGuard(enabled)
+export const setGuard = (service: WholeService, enabled: boolean) =>
+  commands.setGuard(service, enabled)

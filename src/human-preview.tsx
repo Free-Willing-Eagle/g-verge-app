@@ -87,7 +87,7 @@ mockIPC((command, args) => {
       return false
     case 'foreign_tunnel':
       return null
-    case 'claude_guard_state':
+    case 'guard_state':
       return 'on'
     case 'plugin:updater|check':
       return { rid: 1, currentVersion: '1.0.5', version: '1.0.6', rawJson: {} }
@@ -117,6 +117,7 @@ mockIPC((command, args) => {
             defaultTarget: 'DIRECT',
             preserveTailscale: true,
             claude: { target: 'connection-main', code: true },
+            openai: { target: 'connection-main', code: true },
             sourceIds: ['main', 'spare', 'blocked', 'cleared'],
             chains: { blocked: 'connection-main' },
             siteLists: [
